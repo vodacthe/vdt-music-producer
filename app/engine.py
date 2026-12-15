@@ -67,7 +67,7 @@ def list_tracks(output_dir: str | Path) -> list[dict[str, Any]]:
     for folder in entries:
         audio_files = [
             f for f in sorted(folder.iterdir())
-            if f.is_file() and f.suffix.lower() in (".mp3", ".wav", ".mp4", ".mid", ".txt", ".json")
+            if f.is_file() and f.suffix.lower() in (".mp3", ".wav", ".mp4", ".mid", ".txt", ".lrc", ".json")
         ]
         if not any(f.suffix.lower() in (".mp3", ".wav") for f in audio_files):
             continue
@@ -384,7 +384,9 @@ def render_track_karaoke(
     acestep_dir: str | Path | None = None,
     use_whisper_align: bool = True,
     device: str = "auto",
-) -> dict[str, str]:
+    sync_offset_ms: int = 0,
+    lyrics_mode: str = "matched",
+) -> dict[str, Any]:
     src = resolve_track_file(output_dir, folder, filename)
     if src.suffix.lower() not in (".wav", ".mp3"):
         raise ValueError("Chỉ hỗ trợ xuất video karaoke từ file .wav hoặc .mp3")
@@ -445,10 +447,21 @@ def render_track_karaoke(
         device=device,
         model_name="auto",
         metadata=media_meta,
+        sync_offset_ms=sync_offset_ms,
+        lyrics_mode=lyrics_mode,
     )
-    return {
+    out: dict[str, Any] = {
         "folder": folder,
         "mp4": mp4_out.name,
         "mp4_url": f"/api/audio/{quote(folder)}/{quote(mp4_out.name)}",
         "alignment": str(align_info.get("engine") or "heuristic"),
+        "aligned_lines": int(align_info.get("aligned_lines") or 0),
+        "total_lines": int(align_info.get("total_lines") or 0),
+        "skipped_lines": int(align_info.get("skipped_lines") or 0),
+        "sync_offset_ms": int(align_info.get("sync_offset_ms") or 0),
     }
+    if align_info.get("lrc"):
+        lrc_name = str(align_info["lrc"])
+        out["lrc"] = lrc_name
+        out["lrc_url"] = f"/api/audio/{quote(folder)}/{quote(lrc_name)}"
+    return out

@@ -233,6 +233,8 @@ async def studio_export_karaoke(
     lyrics: str | None = None,
     title: str | None = None,
     use_whisper_align: bool = True,
+    sync_offset_ms: int = 0,
+    lyrics_mode: str = "matched",
 ) -> dict[str, Any]:
     """Render a vocal-synced karaoke MP4 video for an existing WAV/MP3 track."""
     cfg = config_store.load_config()
@@ -249,6 +251,8 @@ async def studio_export_karaoke(
         acestep_dir,
         use_whisper_align,
         device,
+        sync_offset_ms,
+        lyrics_mode,
     )
     folder_dir = Path(out_dir) / folder
     return {

@@ -49,6 +49,14 @@ def _fmt_ass_time(sec: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
+def _fmt_lrc_time(sec: float) -> str:
+    sec = max(0.0, float(sec))
+    cs_total = round(sec * 100)
+    m, rem = divmod(cs_total, 6000)
+    s, cs = divmod(rem, 100)
+    return f"{m:02d}:{s:02d}.{cs:02d}"
+
+
 def parse_lyric_lines(lyrics: str) -> tuple[list[dict[str, Any]], bool]:
     lines: list[dict[str, Any]] = []
     current_section = ""
@@ -145,18 +153,73 @@ def _format_karaoke_words(words: list[str], dur_sec: float) -> str:
     return " ".join(chunks)
 
 
-def _format_aligned_words(line_start: float, words: list[dict[str, Any]]) -> str:
-    cursor = float(line_start)
+def _format_aligned_words(dialogue_start: float, words: list[dict[str, Any]]) -> str:
+    """Format ASS \\k/\\kf tags on an integer centisecond grid so zero timing drift accumulates."""
+    base_cs = round(float(dialogue_start) * 100)
+    cur_cs = 0
     parts: list[str] = []
     for w in words:
-        w_start = max(cursor, float(w.get("start", cursor)))
-        w_end = max(w_start + 0.06, float(w.get("end", w_start + 0.12)))
-        gap_cs = round((w_start - cursor) * 100)
-        dur_cs = max(6, round((w_end - w_start) * 100))
-        prefix = f"{{\\k{gap_cs}}}" if gap_cs >= 4 else ""
+        raw_s = float(w.get("start", dialogue_start))
+        raw_e = float(w.get("end", raw_s + 0.12))
+        w_start_cs = max(cur_cs, round(raw_s * 100) - base_cs)
+        w_end_cs = max(w_start_cs + 6, round(raw_e * 100) - base_cs)
+        gap_cs = w_start_cs - cur_cs
+        dur_cs = w_end_cs - w_start_cs
+        prefix = f"{{\\k{gap_cs}}}" if gap_cs > 0 else ""
         parts.append(f"{prefix}{{\\kf{dur_cs}}}{_ass_escape(str(w.get('text', '')))}")
-        cursor = w_end
+        cur_cs = w_end_cs
     return " ".join(parts)
+
+
+def apply_sync_offset(
+    aligned_lines: list[dict[str, Any]],
+    offset_ms: int,
+    total_duration: float,
+) -> list[dict[str, Any]]:
+    shift = float(offset_ms) / 1000.0
+    if abs(shift) < 1e-4 or not aligned_lines:
+        return aligned_lines
+
+    shifted: list[dict[str, Any]] = []
+    max_t = max(0.2, float(total_duration))
+    for item in aligned_lines:
+        words_out: list[dict[str, Any]] = []
+        for w in item.get("words") or []:
+            ws = max(0.0, min(max_t - 0.06, float(w["start"]) + shift))
+            we = max(ws + 0.06, min(max_t, float(w["end"]) + shift))
+            words_out.append({"text": w["text"], "start": round(ws, 3), "end": round(we, 3)})
+
+        if words_out:
+            ls = words_out[0]["start"]
+            le = max(ls + 0.08, min(max_t, float(item["end"]) + shift), words_out[-1]["end"])
+        else:
+            ls = max(0.0, min(max_t - 0.08, float(item["start"]) + shift))
+            le = max(ls + 0.08, min(max_t, float(item["end"]) + shift))
+
+        shifted.append({
+            **item,
+            "start": round(ls, 3),
+            "end": round(le, 3),
+            "words": words_out,
+        })
+    return shifted
+
+
+def build_lrc_text(
+    aligned_lines: list[dict[str, Any]],
+    title: str = "",
+    artist: str = "VDT Music Producer",
+) -> str:
+    rows: list[str] = []
+    if title.strip():
+        rows.append(f"[ti:{title.strip()}]")
+    if artist.strip():
+        rows.append(f"[ar:{artist.strip()}]")
+    rows.append("[re:VDT Music Producer]")
+    for item in aligned_lines:
+        ts = _fmt_lrc_time(float(item["start"]))
+        rows.append(f"[{ts}] {str(item.get('text') or '').strip()}")
+    return "\n".join(rows) + "\n"
 
 
 def build_karaoke_ass(
@@ -181,6 +244,9 @@ def build_karaoke_ass(
         f"Style: Header,{_DEFAULT_FONT},32,&H0024BFFB,&H00FFFFFF,&H000A0F1D,&H80000000,-1,0,0,0,100,100,0,0,1,2,1,8,40,40,32,1",
         f"Style: SubHeader,{_DEFAULT_FONT},20,&H00B8A394,&H00FFFFFF,&H000A0F1D,&H80000000,0,0,0,0,100,100,0,0,1,1,0,8,40,40,72,1",
         f"Style: Section,{_DEFAULT_FONT},22,&H00F8BD38,&H00FFFFFF,&H000A0F1D,&H80000000,-1,0,0,0,100,100,1,0,1,2,0,5,40,40,0,1",
+        f"Style: Countdown,{_DEFAULT_FONT},26,&H0038BDF8,&H00FFFFFF,&H000A0F1D,&H80000000,-1,0,0,0,100,100,4,0,1,2,0,5,40,40,0,1",
+        f"Style: KaraokeTop,{_DEFAULT_FONT},44,&H0024BFFB,&H00FFFFFF,&H00120B08,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,5,60,60,0,1",
+        f"Style: KaraokeBot,{_DEFAULT_FONT},44,&H0024BFFB,&H00FFFFFF,&H00120B08,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,5,60,60,0,1",
         f"Style: KaraokeActive,{_DEFAULT_FONT},48,&H0024BFFB,&H00FFFFFF,&H00120B08,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,5,60,60,0,1",
         f"Style: KaraokeNext,{_DEFAULT_FONT},30,&H66CBD5E1,&H66CBD5E1,&H80080D1A,&H00000000,-1,0,0,0,100,100,0,0,1,2,1,2,80,80,195,1",
         "",
@@ -196,36 +262,57 @@ def build_karaoke_ass(
         events.append(f"Dialogue: 2,0:00:00.00,{full_end},SubHeader,,0,0,0,,{_ass_escape(subtitle.strip())}")
 
     if aligned_lines:
+        prev_slot_dlg_end = [-1.0, -1.0]
         for idx, item in enumerate(aligned_lines):
             start_i = max(0.0, float(item["start"]))
             end_i = min(total_duration, max(start_i + 0.08, float(item["end"])))
             prev_end = float(aligned_lines[idx - 1]["end"]) if idx > 0 else 0.0
             gap_before = start_i - prev_end
-            if (idx == 0 and start_i >= 2.2) or (idx > 0 and gap_before >= 3.0):
-                cue_start = _fmt_ass_time(max(prev_end + 0.15 if idx > 0 else 0.2, start_i - 2.4))
-                cue_end = _fmt_ass_time(max(0.25, start_i - 0.05))
-                events.append(
-                    f"Dialogue: 1,{cue_start},{cue_end},KaraokeNext,,0,0,0,,Chuẩn bị: {_ass_escape(item['text'])}"
-                )
 
-            t_start = _fmt_ass_time(start_i)
-            t_end = _fmt_ass_time(end_i)
+            # Countdown dots (● ● ● -> ● ● -> ●) 1.5s before entry after intro or >= 2.8s instrumental break
+            if (idx == 0 and start_i >= 2.0) or (idx > 0 and gap_before >= 2.8):
+                for step_i, dots in enumerate(("● ● ●", "● ●", "●")):
+                    d_s = max(0.05 if idx == 0 else prev_end + 0.1, start_i - 1.5 + step_i * 0.5)
+                    d_e = max(d_s + 0.1, start_i - 1.5 + (step_i + 1) * 0.5)
+                    if d_e > d_s and d_s < start_i:
+                        events.append(
+                            f"Dialogue: 1,{_fmt_ass_time(d_s)},{_fmt_ass_time(min(start_i, d_e))},Countdown,,0,0,0,,{{\\pos(640,250)}}{dots}"
+                        )
+
+            slot = idx % 2
+            style_name = "KaraokeTop" if slot == 0 else "KaraokeBot"
+            y_pos = 305 if slot == 0 else 390
+
+            target_lead = 2.0 if (idx == 0 or gap_before >= 2.8) else 1.4
+            dlg_start = max(0.0, start_i - target_lead)
+            if prev_slot_dlg_end[slot] >= 0.0:
+                dlg_start = max(dlg_start, prev_slot_dlg_end[slot] + 0.08)
+            dlg_start = min(start_i, dlg_start)
+
+            dlg_end = min(total_duration, end_i + 0.30)
+            if idx + 2 < len(aligned_lines):
+                next_same_start = float(aligned_lines[idx + 2]["start"])
+                dlg_end = min(dlg_end, max(end_i, next_same_start - 0.15))
+            dlg_end = max(dlg_start + 0.1, dlg_end)
+            prev_slot_dlg_end[slot] = dlg_end
+
             section = str(item.get("section") or "")
             if section:
                 events.append(
-                    f"Dialogue: 1,{t_start},{t_end},Section,,0,0,0,,{{\\pos(640,245)}}[{_ass_escape(section)}]"
+                    f"Dialogue: 1,{_fmt_ass_time(start_i)},{_fmt_ass_time(end_i)},Section,,0,0,0,,{{\\pos(640,205)}}[{_ass_escape(section)}]"
                 )
+
             words = item.get("words") or []
             if words:
-                k_text = _format_aligned_words(start_i, words)
+                k_text = _format_aligned_words(dlg_start, words)
             else:
-                k_text = _format_karaoke_words(str(item["text"]).split(), end_i - start_i)
+                lead_cs = max(0, round((start_i - dlg_start) * 100))
+                lead_tag = f"{{\\k{lead_cs}}}" if lead_cs > 0 else ""
+                k_text = lead_tag + _format_karaoke_words(str(item["text"]).split(), end_i - start_i)
+
             events.append(
-                f"Dialogue: 2,{t_start},{t_end},KaraokeActive,,0,0,0,,{{\\pos(640,340)}}{k_text}"
+                f"Dialogue: 2,{_fmt_ass_time(dlg_start)},{_fmt_ass_time(dlg_end)},{style_name},,0,0,0,,{{\\pos(640,{y_pos})}}{k_text}"
             )
-            if idx + 1 < len(aligned_lines):
-                next_text = _ass_escape(str(aligned_lines[idx + 1]["text"]))
-                events.append(f"Dialogue: 1,{t_start},{t_end},KaraokeNext,,0,0,0,,Tiếp theo: {next_text}")
 
         return header + "\n" + "\n".join(events) + "\n"
 
@@ -272,7 +359,7 @@ def build_karaoke_ass(
         t_end = _fmt_ass_time(end_i)
         if item["section"]:
             events.append(
-                f"Dialogue: 1,{t_start},{t_end},Section,,0,0,0,,{{\\pos(640,245)}}[{_ass_escape(item['section'])}]"
+                f"Dialogue: 1,{t_start},{t_end},Section,,0,0,0,,{{\\pos(640,205)}}[{_ass_escape(item['section'])}]"
             )
         words = item["text"].split()
         k_text = _format_karaoke_words(words, end_i - start_i)
@@ -294,9 +381,18 @@ def align_lyrics_with_whisper(
     acestep_dir: Path | None = None,
     model_name: str = "auto",
     device: str = "auto",
+    lyrics_mode: str = "matched",
+    separate_vocals: bool = True,
+    debug_out: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]] | None, str]:
-    if not parse_lyric_lines(lyrics)[0]:
+    mode = "transcribed" if str(lyrics_mode or "").lower() == "transcribed" else "matched"
+    parsed_lines, _ = parse_lyric_lines(lyrics)
+    if mode != "transcribed" and not parsed_lines:
         return None, "instrumental"
+
+    if debug_out is not None:
+        debug_out.setdefault("total_lines", len(parsed_lines))
+        debug_out.setdefault("skipped_lines", 0)
 
     if importlib.util.find_spec("stable_whisper") is not None:
         try:
@@ -309,12 +405,18 @@ def align_lyrics_with_whisper(
                 vocal_language=vocal_language,
                 model_name=model_name,
                 device=device,
+                lyrics_mode=mode,
+                separate_vocals=separate_vocals,
             )
             aligned = out.get("lines") or []
+            if debug_out is not None:
+                debug_out["total_lines"] = int(out.get("total_lines", len(aligned)))
+                debug_out["skipped_lines"] = int(out.get("skipped_lines", 0))
             if aligned:
                 return aligned, str(out.get("engine") or f"whisper-{model_name}")
-        except Exception:
-            pass
+        except Exception as exc:
+            if debug_out is not None:
+                debug_out["error"] = str(exc)[-600:]
         return None, "heuristic"
 
     if acestep_dir is not None and ALIGN_WORKER_PATH.is_file():
@@ -330,6 +432,8 @@ def align_lyrics_with_whisper(
                     "vocal_language": vocal_language,
                     "model_name": model_name,
                     "device": device,
+                    "lyrics_mode": mode,
+                    "separate_vocals": separate_vocals,
                 }, ensure_ascii=False))
                 handle.close()
                 res = subprocess.run(
@@ -338,17 +442,23 @@ def align_lyrics_with_whisper(
                     text=True,
                     encoding="utf-8",
                     errors="replace",
-                    timeout=180,
+                    timeout=240,
                 )
                 if res.returncode == 0:
                     for line in res.stdout.splitlines():
                         if line.startswith("ALIGN_JSON:"):
                             out = json.loads(line[len("ALIGN_JSON:"):])
                             aligned = out.get("lines") or []
+                            if debug_out is not None:
+                                debug_out["total_lines"] = int(out.get("total_lines", len(aligned)))
+                                debug_out["skipped_lines"] = int(out.get("skipped_lines", 0))
                             if aligned:
                                 return aligned, str(out.get("engine") or f"whisper-{model_name}")
-            except Exception:
-                pass
+                elif debug_out is not None:
+                    debug_out["error"] = (res.stderr or res.stdout or f"rc={res.returncode}")[-600:]
+            except Exception as exc:
+                if debug_out is not None:
+                    debug_out["error"] = str(exc)[-600:]
             finally:
                 spec_path.unlink(missing_ok=True)
 
@@ -369,6 +479,9 @@ def render_karaoke_mp4(
     device: str = "auto",
     model_name: str = "auto",
     metadata: dict[str, str] | None = None,
+    sync_offset_ms: int = 0,
+    lyrics_mode: str = "matched",
+    separate_vocals: bool = True,
 ) -> Path:
     audio_path = Path(audio_path).resolve()
     mp4_out = Path(mp4_out).resolve()
@@ -377,7 +490,8 @@ def render_karaoke_mp4(
     total_duration, active_start, active_end = detect_audio_window(ffmpeg, audio_path)
     aligned: list[dict[str, Any]] | None = None
     align_engine = "heuristic"
-    if use_whisper_align and lyrics.strip():
+    dbg: dict[str, Any] = {}
+    if use_whisper_align and (lyrics.strip() or str(lyrics_mode).lower() == "transcribed"):
         aligned, align_engine = align_lyrics_with_whisper(
             ffmpeg=ffmpeg,
             audio_path=audio_path,
@@ -386,10 +500,29 @@ def render_karaoke_mp4(
             acestep_dir=acestep_dir,
             model_name=model_name,
             device=device,
+            lyrics_mode=lyrics_mode,
+            separate_vocals=separate_vocals,
+            debug_out=dbg,
         )
+    if aligned and sync_offset_ms:
+        aligned = apply_sync_offset(aligned, sync_offset_ms, total_duration)
+
+    lrc_name: str | None = None
+    if aligned:
+        lrc_path = mp4_out.parent / f"{mp4_out.stem}.lrc"
+        artist_tag = str((metadata or {}).get("artist") or "VDT Music Producer")
+        lrc_path.write_text(build_lrc_text(aligned, title=title or mp4_out.stem, artist=artist_tag), encoding="utf-8")
+        lrc_name = lrc_path.name
+
     if align_info is not None:
         align_info["engine"] = align_engine
         align_info["aligned_lines"] = len(aligned or [])
+        align_info["total_lines"] = int(dbg.get("total_lines", len(aligned or []) or len(parse_lyric_lines(lyrics)[0])))
+        align_info["skipped_lines"] = int(dbg.get("skipped_lines", 0))
+        align_info["sync_offset_ms"] = int(sync_offset_ms)
+        align_info["lrc"] = lrc_name
+        if dbg.get("error"):
+            align_info["error"] = dbg["error"]
 
     ass_text = build_karaoke_ass(
         lyrics=lyrics,

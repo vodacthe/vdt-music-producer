@@ -238,6 +238,16 @@ Hết beat rồi nhé, hẹn gặp ngày mai</textarea>
               <button type="button" id="btn-export-karaoke" class="btn btn-emerald btn-sm hidden">Xuất Video Karaoke MP4</button>
               <span id="karaoke-status" class="muted"></span>
             </div>
+            <div id="karaoke-controls" class="row-actions hidden" style="align-items:center;">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);">
+                <span>Lệch (ms)</span>
+                <input id="karaoke-offset-ms" type="number" step="50" min="-1500" max="1500" value="0" style="width:86px;padding:4px 6px;" />
+              </label>
+              <select id="karaoke-mode" style="width:auto;min-width:210px;padding:4px 8px;font-size:12px;">
+                <option value="matched" selected>Khớp lời gốc (bỏ dòng AI nhảy cóc)</option>
+                <option value="transcribed">Theo lời AI hát thực tế</option>
+              </select>
+            </div>
             <div id="player-links" class="row-actions"></div>
 
             <div id="retune-bar" class="subpanel hidden" style="margin-top:12px;">

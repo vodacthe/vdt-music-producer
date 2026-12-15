@@ -106,6 +106,8 @@ class KaraokeRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=200)
     lyrics: str | None = Field(default=None, max_length=4096)
     title: str | None = Field(default=None, max_length=120)
+    sync_offset_ms: int = Field(default=0, ge=-1500, le=1500)
+    lyrics_mode: Literal["matched", "transcribed"] = "matched"
 
 
 def _sse(event: str, data: Any) -> str:
@@ -343,6 +345,8 @@ async def export_karaoke_video(req: KaraokeRequest):
             acestep_dir,
             True,
             device,
+            req.sync_offset_ms,
+            req.lyrics_mode,
         )
         return {"ok": True, **res}
     except ValueError as exc:
@@ -367,6 +371,7 @@ async def serve_audio(folder: str, filename: str):
         ".wav": "audio/wav",
         ".mp4": "video/mp4",
         ".txt": "text/plain; charset=utf-8",
+        ".lrc": "text/plain; charset=utf-8",
         ".json": "application/json",
     }
     return FileResponse(path, media_type=media_types.get(path.suffix.lower(), "application/octet-stream"))

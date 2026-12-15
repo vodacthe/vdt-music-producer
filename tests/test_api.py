@@ -311,11 +311,87 @@ class ApiTests(unittest.TestCase):
             subtitle="94 BPM",
             aligned_lines=aligned,
         )
-        self.assertIn("Chuẩn bị: Boomer lên mic", ass)
-        self.assertIn("Chuẩn bị: Gửi thẳng lên mây", ass)
-        self.assertIn("0:00:04.20,0:00:05.80,KaraokeActive", ass)
-        self.assertIn(r"{\kf50}Boomer {\k20}{\kf30}lên {\k5}{\kf40}mic", ass)
-        self.assertIn("Tiếp theo: Gửi thẳng lên mây", ass)
+        self.assertIn("● ● ●", ass)
+        self.assertIn("● ●", ass)
+        self.assertIn("●", ass)
+        self.assertIn("0:00:02.20,0:00:06.10,KaraokeTop", ass)
+        self.assertIn(r"{\pos(640,305)}{\k200}{\kf50}Boomer {\k20}{\kf30}lên {\k5}{\kf40}mic", ass)
+        self.assertIn("0:00:08.50,0:00:12.40,KaraokeBot", ass)
+        self.assertIn(r"{\pos(640,390)}{\k200}{\kf30}Gửi {\k5}{\kf35}thẳng {\kf25}lên {\k5}{\kf45}mây", ass)
+
+    def test_karaoke_anchor_alignment_handles_skips_beat_drops_and_offset(self):
+        import numpy as np
+        from app.align_worker import align_lines_to_transcript
+        from app.karaoke import apply_sync_offset, build_lrc_text, parse_lyric_lines
+
+        lyrics = (
+            "[intro]\n"
+            "(Đàn beat lên...)\n\n"
+            "[verse]\n"
+            "Boomer lên mic, ku Hải nghe đây\n"
+            "Một phút diss vui, pro gửi ku ngay\n"
+            "Thả gà cả ngày, thả hoài không tha\n"
+            "Xoáy từng chữ một, nghe thật sâu\n"
+        )
+        lines, _ = parse_lyric_lines(lyrics)
+        self.assertEqual(len(lines), 5)
+
+        # Synthetic 30s track @ 50Hz vocal_rms (20ms frames):
+        # - L0 (Đàn beat lên) sung at 1.2..2.2s, repeated adlib at 12.2..13.2s (must NOT span 10s gap!)
+        # - L1 sung at 14.0..15.6s
+        # - L2 completely skipped by AI (0 vocal energy between 15.6 and 16.0s)
+        # - L3 sung at 16.2..18.0s
+        # - L4 garbled in transcript (0 words match) but loud vocal burst at 20.0..22.0s
+        rms = np.zeros(1500, dtype=np.float32)
+        for s, e in ((1.2, 2.2), (12.2, 13.2), (14.0, 15.6), (16.2, 18.0), (20.0, 22.0)):
+            rms[int(s / 0.02):int(e / 0.02)] = 0.25
+
+        transcript_words = [
+            {"text": "Đàn", "start": 1.2, "end": 1.5},
+            {"text": "beat", "start": 1.55, "end": 1.85},
+            {"text": "lên", "start": 1.9, "end": 2.2},
+            {"text": "Đàn", "start": 12.2, "end": 12.5},
+            {"text": "beat", "start": 12.55, "end": 12.85},
+            {"text": "lên", "start": 12.9, "end": 13.2},
+            {"text": "Boomer", "start": 14.0, "end": 14.3},
+            {"text": "lên", "start": 14.35, "end": 14.55},
+            {"text": "mic", "start": 14.6, "end": 14.85},
+            {"text": "ku", "start": 14.9, "end": 15.05},
+            {"text": "Hải", "start": 15.1, "end": 15.3},
+            {"text": "nghe", "start": 15.35, "end": 15.5},
+            {"text": "đây", "start": 15.52, "end": 15.65},
+            {"text": "Thả", "start": 16.2, "end": 16.45},
+            {"text": "gà", "start": 16.5, "end": 16.7},
+            {"text": "cả", "start": 16.75, "end": 16.9},
+            {"text": "ngày", "start": 16.95, "end": 17.2},
+            {"text": "thả", "start": 17.25, "end": 17.45},
+            {"text": "hoài", "start": 17.5, "end": 17.7},
+            {"text": "không", "start": 17.75, "end": 17.9},
+            {"text": "tha", "start": 17.92, "end": 18.08},
+            {"text": "xyz", "start": 20.05, "end": 20.6},
+            {"text": "qwe", "start": 21.1, "end": 21.95},
+        ]
+
+        aligned, skipped = align_lines_to_transcript(lines, transcript_words, rms, total_duration=30.0)
+        self.assertEqual(skipped, 1)
+        texts = [x["text"] for x in aligned]
+        self.assertNotIn("Một phút diss vui, pro gửi ku ngay", texts)
+        self.assertEqual(len(aligned), 4)
+        # L0 must NOT stretch past beat drop
+        self.assertLess(aligned[0]["end"], 3.0)
+        # L1 and L3 must hit exact sung timestamps
+        self.assertAlmostEqual(aligned[1]["start"], 14.0, delta=0.15)
+        self.assertAlmostEqual(aligned[2]["start"], 16.2, delta=0.15)
+        # L4 unmatched words rescued inside active burst 20.0..22.0s
+        self.assertGreaterEqual(aligned[3]["start"], 19.9)
+        self.assertLessEqual(aligned[3]["end"], 22.3)
+
+        shifted = apply_sync_offset(aligned, 250, total_duration=30.0)
+        self.assertAlmostEqual(shifted[1]["start"], aligned[1]["start"] + 0.25, delta=0.01)
+        lrc = build_lrc_text(shifted, title="Demo Track")
+        self.assertIn("[ti:Demo Track]", lrc)
+        self.assertIn("[ar:VDT Music Producer]", lrc)
+        self.assertIn("[00:14.25] Boomer lên mic, ku Hải nghe đây", lrc)
 
 
 if __name__ == "__main__":

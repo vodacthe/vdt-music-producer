@@ -153,6 +153,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_kar.add_argument("--file", required=True)
     p_kar.add_argument("--lyrics", default=None)
     p_kar.add_argument("--title", default=None)
+    p_kar.add_argument("--offset-ms", type=int, default=0)
+    p_kar.add_argument("--lyrics-mode", choices=("matched", "transcribed"), default="matched")
     p_kar.add_argument("--no-whisper", action="store_true")
     cli_config.add_config_args(p_kar)
 
@@ -247,6 +249,8 @@ def main(argv: list[str] | None = None) -> int:
             acestep_dir=cfg["engine"].get("acestep_dir"),
             use_whisper_align=not args.no_whisper,
             device=cfg["engine"].get("device", "auto"),
+            sync_offset_ms=args.offset_ms,
+            lyrics_mode=args.lyrics_mode,
         )
         folder_dir = Path(cfg["engine"]["output_dir"]) / args.folder
         _jprint({

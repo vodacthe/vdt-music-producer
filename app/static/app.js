@@ -349,7 +349,7 @@ function isVideoExt(ext) {
 }
 
 function isTextExt(ext) {
-  return ext === ".txt" || ext === ".json";
+  return ext === ".txt" || ext === ".lrc" || ext === ".json";
 }
 
 function selectTrackAndPlay(folder, title, targetFile, files) {
@@ -382,6 +382,7 @@ function selectTrackAndPlay(folder, title, targetFile, files) {
   const isAudio = isAudioExt(ext);
   $("retune-bar").classList.toggle("hidden", !isAudio);
   $("btn-export-karaoke").classList.toggle("hidden", !isAudio);
+  $("karaoke-controls").classList.toggle("hidden", !isAudio);
   $("retune-status").textContent = "";
   $("karaoke-status").textContent = "";
 
@@ -467,7 +468,7 @@ async function retunePlayingTrack() {
 async function exportKaraokeForPlaying() {
   if (!state.playing.folder || !state.playing.filename) return;
   const st = $("karaoke-status");
-  st.textContent = "Đang khớp giọng hát (Whisper AI) & render MP4...";
+  st.textContent = "Đang tách giọng (HDEMUCS) & khớp lời (Whisper)...";
   $("btn-export-karaoke").disabled = true;
   try {
     const res = await apiJson("/api/audio/karaoke", {
@@ -475,9 +476,13 @@ async function exportKaraokeForPlaying() {
       body: JSON.stringify({
         folder: state.playing.folder,
         filename: state.playing.filename,
+        sync_offset_ms: Number($("karaoke-offset-ms").value || 0),
+        lyrics_mode: $("karaoke-mode").value || "matched",
       }),
     });
-    st.textContent = `Xong: ${res.mp4} (${res.alignment || "auto"})`;
+    const skippedNote = res.skipped_lines ? `, bỏ ${res.skipped_lines} dòng AI không hát` : "";
+    const countNote = res.total_lines ? `, ${res.aligned_lines || 0}/${res.total_lines} dòng` : "";
+    st.textContent = `Xong: ${res.mp4} (${res.alignment || "auto"}${countNote}${skippedNote})`;
     const lib = await loadLibrary();
     const updated = (lib.tracks || []).find((t) => t.folder === res.folder);
     const files = updated ? updated.files : [{ name: res.mp4, ext: ".mp4", url: res.mp4_url }];
