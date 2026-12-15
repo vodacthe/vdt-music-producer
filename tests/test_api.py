@@ -245,6 +245,18 @@ class ApiTests(unittest.TestCase):
         mp4_file = track / k_body["mp4"]
         self.assertTrue(mp4_file.is_file() and mp4_file.stat().st_size > 15000)
 
+        import imageio_ffmpeg, subprocess
+        ff = imageio_ffmpeg.get_ffmpeg_exe()
+        for target_media in (m_mp3, m_wav, mp4_file):
+            ffmeta = subprocess.check_output(
+                [ff, "-v", "error", "-i", str(target_media), "-f", "ffmetadata", "-"],
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertIn("artist=VDT Music Producer", ffmeta, msg=f"Missing artist in {target_media.name}")
+            self.assertIn("album=VDT Music Producer", ffmeta, msg=f"Missing album in {target_media.name}")
+            self.assertIn("title=", ffmeta, msg=f"Missing title in {target_media.name}")
+
         served = self.client.get(k_body["mp4_url"])
         self.assertEqual(served.status_code, 200)
         self.assertEqual(served.headers.get("content-type"), "video/mp4")

@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from .bootstrap import find_acestep_python
+from .vocal_controls import build_media_metadata, metadata_ffmpeg_args
 
 
 def _resolve_align_worker() -> Path:
@@ -365,6 +366,7 @@ def render_karaoke_mp4(
     align_info: dict[str, Any] | None = None,
     device: str = "auto",
     model_name: str = "auto",
+    metadata: dict[str, str] | None = None,
 ) -> Path:
     audio_path = Path(audio_path).resolve()
     mp4_out = Path(mp4_out).resolve()
@@ -397,6 +399,12 @@ def render_karaoke_mp4(
         aligned_lines=aligned,
     )
 
+    mp4_meta = metadata or build_media_metadata(
+        title=title or mp4_out.stem,
+        vocal_language=vocal_language,
+        lyrics=lyrics,
+        comment=subtitle or "VDT Music Producer Karaoke",
+    )
     ass_path = mp4_out.parent / f".{mp4_out.stem}.karaoke.ass"
     ass_path.write_text(ass_text, encoding="utf-8-sig")
     try:
@@ -414,6 +422,7 @@ def render_karaoke_mp4(
                 "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                 "-shortest", "-movflags", "+faststart",
+                *metadata_ffmpeg_args(mp4_meta, include_tbpm=False),
                 str(mp4_out),
             ],
             cwd=str(mp4_out.parent),

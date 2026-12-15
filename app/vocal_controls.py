@@ -1,9 +1,14 @@
 """Vocal style/flow prompt builder and FFmpeg rubberband/mastering helpers."""
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+
+DEFAULT_ARTIST = "VDT Music Producer"
+DEFAULT_ALBUM = "VDT Music Producer"
 
 GENDER_TAGS = {
     "male": "young male rapper",
@@ -43,11 +48,118 @@ MASTER_PRESETS = {
 }
 
 
+def _default_cover_path() -> Path | None:
+    cands = [Path(__file__).resolve().parent / "static" / "logo.png"]
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        cands.extend([
+            exe_dir / "app" / "static" / "logo.png",
+            Path(getattr(sys, "_MEIPASS", exe_dir)) / "app" / "static" / "logo.png",
+        ])
+    return next((p for p in cands if p.is_file()), None)
+
+
+def infer_genre(caption: str = "") -> str:
+    low = (caption or "").lower()
+    if any(k in low for k in ("rap", "hip-hop", "hip hop", "trap", "boom bap", "boom-bap", "drill")):
+        return "Hip-Hop/Rap"
+    if any(k in low for k in ("lofi", "lo-fi", "chillhop")):
+        return "Lo-Fi"
+    if any(k in low for k in ("edm", "house", "techno", "synthwave", "trance", "dubstep")):
+        return "Electronic"
+    if any(k in low for k in ("rock", "metal", "punk", "grunge")):
+        return "Rock"
+    if any(k in low for k in ("pop", "ballad", "r&b", "soul")):
+        return "Pop"
+    return "AI Music"
+
+
+def build_media_metadata(
+    title: str = "",
+    artist: str = DEFAULT_ARTIST,
+    album: str = DEFAULT_ALBUM,
+    caption: str = "",
+    bpm: int | None = None,
+    vocal_language: str = "",
+    genre: str = "",
+    lyrics: str = "",
+    comment: str = "",
+) -> dict[str, str]:
+    clean_title = (title or "").strip() or "Untitled Track"
+    clean_artist = (artist or "").strip() or DEFAULT_ARTIST
+    clean_album = (album or "").strip() or DEFAULT_ALBUM
+    clean_genre = (genre or "").strip() or infer_genre(caption)
+    year = str(datetime.now().year)
+    note = (comment or "").strip()
+    if not note:
+        parts = [DEFAULT_ARTIST]
+        if bpm:
+            parts.append(f"{int(bpm)} BPM")
+        note = " | ".join(parts)
+
+    meta: dict[str, str] = {
+        "title": clean_title,
+        "artist": clean_artist,
+        "album_artist": clean_artist,
+        "album": clean_album,
+        "composer": clean_artist,
+        "publisher": clean_artist,
+        "genre": clean_genre,
+        "date": year,
+        "encoded_by": DEFAULT_ARTIST,
+        "comment": note,
+    }
+    if bpm:
+        meta["TBPM"] = str(int(bpm))
+    if vocal_language and vocal_language.strip() not in ("", "unknown", "auto"):
+        meta["language"] = vocal_language.strip()
+    clean_lyrics = (lyrics or "").strip()
+    if clean_lyrics and clean_lyrics != "[Instrumental]":
+        meta["lyrics"] = clean_lyrics
+    return meta
+
+
+def metadata_ffmpeg_args(metadata: dict[str, str] | None, include_tbpm: bool = True) -> list[str]:
+    args: list[str] = []
+    for k, v in (metadata or {}).items():
+        if not include_tbpm and k == "TBPM":
+            continue
+        if v is not None and str(v).strip():
+            args.extend(["-metadata", f"{k}={v}"])
+    return args
+
+
+def tag_wav_metadata(
+    ffmpeg: str,
+    wav_path: Path,
+    metadata: dict[str, str] | None,
+) -> None:
+    if not metadata:
+        return
+    tmp = wav_path.with_name(f".{wav_path.stem}.tag.tmp.wav")
+    try:
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-v", "error", "-i", str(wav_path),
+                "-c:a", "copy", "-write_id3v2", "1",
+                *metadata_ffmpeg_args(metadata),
+                str(tmp),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        tmp.replace(wav_path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def apply_studio_mastering(
     ffmpeg: str,
     src_wav: Path,
     dst_wav: Path,
     preset: str = "studio_smooth",
+    metadata: dict[str, str] | None = None,
 ) -> None:
     if preset not in MASTER_PRESETS:
         raise ValueError(f"Unknown master preset: {preset}")
@@ -55,11 +167,15 @@ def apply_studio_mastering(
     if not flt:
         if src_wav.resolve() != dst_wav.resolve():
             shutil.copy2(src_wav, dst_wav)
+        if metadata:
+            tag_wav_metadata(ffmpeg, dst_wav, metadata)
         return
     subprocess.run(
         [
             ffmpeg, "-y", "-v", "error", "-i", str(src_wav),
             "-filter:a", flt, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
+            "-write_id3v2", "1",
+            *metadata_ffmpeg_args(metadata),
             str(dst_wav),
         ],
         check=True,
@@ -121,9 +237,45 @@ def apply_rubberband_wav(
         )
 
 
-def encode_mp3(ffmpeg: str, wav_path: Path, mp3_path: Path) -> None:
+def encode_mp3(
+    ffmpeg: str,
+    wav_path: Path,
+    mp3_path: Path,
+    metadata: dict[str, str] | None = None,
+    cover_path: Path | None = None,
+) -> None:
+    meta = metadata or build_media_metadata(title=mp3_path.stem)
+    meta_args = metadata_ffmpeg_args(meta)
+    cover = cover_path if cover_path is not None else _default_cover_path()
+
+    if cover is not None and cover.is_file():
+        res = subprocess.run(
+            [
+                ffmpeg, "-y", "-v", "error",
+                "-i", str(wav_path),
+                "-i", str(cover),
+                "-map", "0:a", "-map", "1:v",
+                "-codec:a", "libmp3lame", "-b:a", "256k",
+                "-c:v", "mjpeg", "-disposition:v:0", "attached_pic",
+                "-metadata:s:v", "title=Cover", "-metadata:s:v", "comment=Cover (front)",
+                "-id3v2_version", "3", "-write_id3v1", "1",
+                *meta_args,
+                str(mp3_path),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode == 0:
+            return
+
     subprocess.run(
-        [ffmpeg, "-y", "-v", "error", "-i", str(wav_path), "-codec:a", "libmp3lame", "-b:a", "256k", str(mp3_path)],
+        [
+            ffmpeg, "-y", "-v", "error", "-i", str(wav_path),
+            "-codec:a", "libmp3lame", "-b:a", "256k",
+            "-id3v2_version", "3", "-write_id3v1", "1",
+            *meta_args,
+            str(mp3_path),
+        ],
         check=True,
         capture_output=True,
     )

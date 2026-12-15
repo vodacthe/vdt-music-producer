@@ -64,7 +64,15 @@ def main() -> None:
     if app_root not in sys.path:
         sys.path.append(app_root)
     from app.karaoke import render_karaoke_mp4
-    from app.vocal_controls import apply_rubberband_wav, apply_studio_mastering, encode_mp3
+    from app.vocal_controls import (
+        DEFAULT_ALBUM,
+        DEFAULT_ARTIST,
+        apply_rubberband_wav,
+        apply_studio_mastering,
+        build_media_metadata,
+        encode_mp3,
+        tag_wav_metadata,
+    )
 
     gpu_label = torch.cuda.get_device_name(0) if effective_device != "cpu" else "CPU"
     print(f"[Worker] PyTorch {torch.__version__} | Device: {effective_device} ({gpu_label})", flush=True)
@@ -221,16 +229,29 @@ def main() -> None:
         finally:
             raw_wav.unlink(missing_ok=True)
 
+    media_meta = build_media_metadata(
+        title=title,
+        artist=DEFAULT_ARTIST,
+        album=DEFAULT_ALBUM,
+        caption=caption,
+        bpm=bpm_val,
+        vocal_language=vocal_lang,
+        lyrics="" if instrumental else lyrics,
+        comment=f"{DEFAULT_ARTIST} | {bpm_val} BPM | {dit_config} | {master_preset}",
+    )
+
     if master_preset != "off":
         print(f"[Worker] Applying studio mastering ({master_preset})...", flush=True)
         pre_master_wav = track_dir / f"{slug}.premaster.wav"
         wav_out.replace(pre_master_wav)
         try:
-            apply_studio_mastering(ffmpeg, pre_master_wav, wav_out, preset=master_preset)
+            apply_studio_mastering(ffmpeg, pre_master_wav, wav_out, preset=master_preset, metadata=media_meta)
         finally:
             pre_master_wav.unlink(missing_ok=True)
+    else:
+        tag_wav_metadata(ffmpeg, wav_out, media_meta)
 
-    encode_mp3(ffmpeg, wav_out, mp3_out)
+    encode_mp3(ffmpeg, wav_out, mp3_out, metadata=media_meta)
     lyrics_out.write_text(lyrics + "\n", encoding="utf-8")
 
     # Free ACE-Step models from VRAM before Whisper forced alignment.
@@ -257,6 +278,7 @@ def main() -> None:
                 align_info=align_info,
                 device=effective_device,
                 model_name="auto",
+                metadata=media_meta,
             )
             print(f"[Worker] Karaoke alignment: {align_info.get('engine')}", flush=True)
             mp4_name = mp4_out.name
@@ -265,6 +287,11 @@ def main() -> None:
 
     meta = {
         "title": title,
+        "artist": DEFAULT_ARTIST,
+        "album": DEFAULT_ALBUM,
+        "album_artist": DEFAULT_ARTIST,
+        "genre": media_meta["genre"],
+        "year": media_meta["date"],
         "caption": caption,
         "bpm": bpm_val,
         "duration": dur_val,

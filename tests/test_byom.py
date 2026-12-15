@@ -15,6 +15,7 @@ from app import byom
 
 
 class _MockHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     recorded: list[dict] = []
 
     def log_message(self, format, *args):
@@ -22,12 +23,10 @@ class _MockHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/v1/models":
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"data": [{"id": "gpt-5"}, {"id": "claude-sonnet-4-5"}]}).encode())
+            self._send_json({"data": [{"id": "gpt-5"}, {"id": "claude-sonnet-4-5"}]})
             return
         self.send_response(404)
+        self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_POST(self):
@@ -84,16 +83,28 @@ class _MockHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+        self.wfile.flush()
 
     def _send_sse(self, events: list[tuple[str, dict | str]]):
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
+        buf = bytearray()
         for ev, payload in events:
             if ev:
-                self.wfile.write(f"event: {ev}\n".encode("utf-8"))
+                buf.extend(f"event: {ev}\n".encode("utf-8"))
             line = payload if isinstance(payload, str) else json.dumps(payload)
-            self.wfile.write(f"data: {line}\n\n".encode("utf-8"))
+            buf.extend(f"data: {line}\n\n".encode("utf-8"))
+        raw = bytes(buf)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+        self.wfile.flush()
+
+
+def _run(coro):
+    if sys.platform == "win32":
+        return asyncio.run(coro, loop_factory=asyncio.SelectorEventLoop)
+    return asyncio.run(coro)
 
 
 class ByomTests(unittest.TestCase):
@@ -133,7 +144,7 @@ class ByomTests(unittest.TestCase):
                         "user_agent": ua,
                         "extra_headers": {"X-App-Client": "studio-test"},
                     }
-                    res = asyncio.run(byom.test_connection(profile))
+                    res = _run(byom.test_connection(profile))
                     self.assertTrue(res["ok"])
                     self.assertEqual(res["preview"], expected_text)
                     self.assertEqual(len(_MockHandler.recorded), 1)
@@ -186,7 +197,7 @@ class ByomTests(unittest.TestCase):
             "stream": False,
             "user_agent": "opencode/1.0",
         }
-        models = asyncio.run(byom.fetch_models(profile))
+        models = _run(byom.fetch_models(profile))
         self.assertEqual(models, ["claude-sonnet-4-5", "gpt-5"])
 
         raw = '```json\n{"caption": "trap 130 bpm", "lyrics": "[verse]\\nLine 1\\nLine 2", "bpm": 130, "duration": 60, "vocal_language": "vi"}\n```'

@@ -14,10 +14,13 @@ import imageio_ffmpeg
 from .bootstrap import detect_gpu, find_acestep_python, recommended_profile
 from .karaoke import render_karaoke_mp4
 from .vocal_controls import (
+    DEFAULT_ARTIST,
     apply_rubberband_wav,
     apply_studio_mastering,
+    build_media_metadata,
     build_styled_caption,
     encode_mp3,
+    tag_wav_metadata,
 )
 
 
@@ -256,6 +259,33 @@ def retune_track(
         tags.append(f"m{master_preset}")
     variant = f"{base_stem}-{'-'.join(tags)}"
 
+    meta: dict[str, Any] = {}
+    meta_path = src.parent / "meta.json"
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    lyr_txt = ""
+    lyr_path = src.parent / "lyrics.txt"
+    if lyr_path.is_file():
+        try:
+            lyr_txt = lyr_path.read_text(encoding="utf-8")
+        except Exception:
+            pass
+
+    media_meta = build_media_metadata(
+        title=str(meta.get("title") or base_stem),
+        artist=str(meta.get("artist") or DEFAULT_ARTIST),
+        album=str(meta.get("album") or DEFAULT_ARTIST),
+        caption=str(meta.get("caption") or ""),
+        bpm=meta.get("bpm"),
+        vocal_language=str(meta.get("vocal_language") or ""),
+        genre=str(meta.get("genre") or ""),
+        lyrics=lyr_txt,
+        comment=f"{DEFAULT_ARTIST} | master={master_preset} | pitch={pitch_semitones:+.1f}st | speed={speed_factor:.2f}x",
+    )
+
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     wav_out = src.parent / f"{variant}.wav"
     mp3_out = src.parent / f"{variant}.mp3"
@@ -269,15 +299,16 @@ def retune_track(
         tmp_rb = src.parent / f".{variant}.rb.tmp.wav"
         try:
             apply_rubberband_wav(ffmpeg, src, tmp_rb, pitch_semitones=pitch_semitones, speed_factor=speed_factor)
-            apply_studio_mastering(ffmpeg, tmp_rb, wav_out, preset=master_preset)
+            apply_studio_mastering(ffmpeg, tmp_rb, wav_out, preset=master_preset, metadata=media_meta)
         finally:
             tmp_rb.unlink(missing_ok=True)
     elif need_master:
-        apply_studio_mastering(ffmpeg, src, wav_out, preset=master_preset)
+        apply_studio_mastering(ffmpeg, src, wav_out, preset=master_preset, metadata=media_meta)
     else:
         apply_rubberband_wav(ffmpeg, src, wav_out, pitch_semitones=pitch_semitones, speed_factor=speed_factor)
+        tag_wav_metadata(ffmpeg, wav_out, media_meta)
 
-    encode_mp3(ffmpeg, wav_out, mp3_out)
+    encode_mp3(ffmpeg, wav_out, mp3_out, metadata=media_meta)
     return {
         "folder": folder,
         "wav": wav_out.name,
@@ -328,6 +359,18 @@ def render_track_karaoke(
         sub_parts.append(str(meta["master_preset"]))
     subtitle = " · ".join(sub_parts)
 
+    media_meta = build_media_metadata(
+        title=track_title,
+        artist=str(meta.get("artist") or DEFAULT_ARTIST),
+        album=str(meta.get("album") or DEFAULT_ARTIST),
+        caption=str(meta.get("caption") or ""),
+        bpm=meta.get("bpm"),
+        vocal_language=vocal_language,
+        genre=str(meta.get("genre") or ""),
+        lyrics=lyric_text,
+        comment=subtitle or f"{DEFAULT_ARTIST} Karaoke",
+    )
+
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     mp4_out = src.parent / f"{src.stem}-karaoke.mp4"
     align_info: dict[str, Any] = {}
@@ -344,6 +387,7 @@ def render_track_karaoke(
         align_info=align_info,
         device=device,
         model_name="auto",
+        metadata=media_meta,
     )
     return {
         "folder": folder,
