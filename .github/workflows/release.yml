@@ -1,0 +1,139 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (only used for manual dispatch)"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m unittest -v tests.test_byom tests.test_api tests.test_cli_mcp
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+            sep: ";"
+            icon_flag: "--icon app/static/favicon.ico"
+            ext: ".exe"
+          - os: ubuntu-latest
+            target: linux-x64
+            sep: ":"
+            icon_flag: ""
+            ext: ""
+          - os: macos-latest
+            target: macos-arm64
+            sep: ":"
+            icon_flag: ""
+            ext: ""
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install build & runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Build standalone bundle with PyInstaller
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME:-${{ inputs.tag || 'v1.0.0' }}}"
+          pyinstaller --noconfirm --clean --onedir \
+            --name vdt-music-producer \
+            ${{ matrix.icon_flag }} \
+            --add-data "app/static${{ matrix.sep }}app/static" \
+            --collect-binaries imageio_ffmpeg \
+            --collect-all mcp \
+            --hidden-import uvicorn.logging \
+            --hidden-import uvicorn.loops.auto \
+            --hidden-import uvicorn.protocols.http.auto \
+            --hidden-import uvicorn.protocols.websockets.auto \
+            --hidden-import uvicorn.lifespan.on \
+            --hidden-import app.main \
+            --hidden-import app.mcp_server \
+            --hidden-import cli \
+            vdt_entry.py
+
+          BUNDLE="dist/vdt-music-producer"
+          cp -r app "$BUNDLE/"
+          cp launch.bat launch.sh README.md README.vi.md AGENTS.md llms.txt LICENSE requirements.txt "$BUNDLE/"
+          chmod +x "$BUNDLE/launch.sh" || true
+
+          "$BUNDLE/vdt-music-producer${{ matrix.ext }}" --version
+          "$BUNDLE/vdt-music-producer${{ matrix.ext }}" status \
+            --configPath "$RUNNER_TEMP/smoke.json" \
+            --outputDir "$RUNNER_TEMP/out" \
+            --openCodeKey "" --device cpu
+
+          mkdir -p artifacts
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            powershell -NoProfile -Command "Compress-Archive -Path 'dist/vdt-music-producer/*' -DestinationPath 'artifacts/vdt-music-producer-${TAG}-${{ matrix.target }}.zip' -Force"
+          else
+            tar -C dist -czf "artifacts/vdt-music-producer-${TAG}-${{ matrix.target }}.tar.gz" vdt-music-producer
+          fi
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.target }}
+          path: artifacts/*
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all platform bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Package portable source zip and SHA256SUMS
+        run: |
+          TAG="${GITHUB_REF_NAME:-${{ inputs.tag || 'v1.0.0' }}}"
+          git archive --format=zip --prefix="vdt-music-producer-${TAG}/" -o "release-assets/vdt-music-producer-${TAG}-source.zip" HEAD
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          ls -lh release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || (inputs.tag || 'v1.0.0') }}
+          name: "Music Producer ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || (inputs.tag || 'v1.0.0') }}"
+          generate_release_notes: true
+          files: release-assets/*

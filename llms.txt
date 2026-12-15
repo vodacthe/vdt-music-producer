@@ -1,0 +1,15 @@
+# Music Producer (vodacthe/vdt-music-producer)
+
+> Local AI music workstation using ACE-Step 1.5, FFmpeg studio mastering, Whisper DTW karaoke MP4 export, BYOM LLM copilot, headless CLI, and stdio MCP server.
+
+## Docs
+- Main README (English): README.md
+- Vietnamese README: README.vi.md
+- AI Agent Setup & Tool Guide: AGENTS.md
+
+## Key Capabilities for AI Agents
+- Works without any Studio BYOM API key (`--openCodeKey ""`). External agents write `title`, `caption`, and `lyrics` directly and call `studio_generate_song`.
+- Auto-detects discrete GPU (NVIDIA CUDA / AMD ROCm) vs iGPU / CPU-only hosts and selects `acestep-v15-sft` (`heun`) on GPU or `acestep-v15-turbo` (`euler`) on CPU.
+- Stdio MCP entrypoint: `app/mcp_server.py` (or compiled `vdt-music-producer --mcp`).
+- Headless JSON CLI entrypoint: `cli.py <status|config|library|compose|generate|retune|karaoke|serve|mcp>`.
+- MCP tools: `studio_status`, `studio_configure`, `studio_compose_lyrics`, `studio_generate_song`, `studio_retune_master`, `studio_export_karaoke`, `studio_list_tracks`.

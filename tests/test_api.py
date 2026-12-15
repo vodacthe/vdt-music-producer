@@ -1,0 +1,310 @@
+"""API and security tests for Music Studio Standalone."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.tmp_path = Path(self.tmp.name)
+        self.cfg_path = self.tmp_path / "config.json"
+        self.out_dir = self.tmp_path / "music_out"
+        self.out_dir.mkdir()
+        os.environ["MUSIC_STUDIO_CONFIG_PATH"] = str(self.cfg_path)
+        self.addCleanup(lambda: os.environ.pop("MUSIC_STUDIO_CONFIG_PATH", None))
+
+        from fastapi.testclient import TestClient
+        from app.main import app
+
+        self.client = TestClient(app)
+        self.client.put(
+            "/api/config/engine",
+            json={
+                "output_dir": str(self.out_dir),
+                "acestep_dir": str(self.tmp_path / "no_acestep"),
+            },
+        )
+
+    def test_index_and_status(self):
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Music Producer", r.text)
+
+        fav = self.client.get("/favicon.ico")
+        self.assertEqual(fav.status_code, 200)
+        logo = self.client.get("/static/logo.png")
+        self.assertEqual(logo.status_code, 200)
+
+        st = self.client.get("/api/setup/status")
+        self.assertEqual(st.status_code, 200)
+        self.assertIn("gpu_name", st.json())
+
+    def test_provider_crud_preserves_and_masks_api_key(self):
+        r = self.client.post("/api/providers", json={
+            "name": "XingChi Custom",
+            "base_url": "https://api.xingchi.ai/v1",
+            "api_key": "sk-secret-99887766",
+            "model": "gpt-5-mini",
+            "api_style": "openai_responses",
+            "stream": False,
+            "user_agent": "opencode/1.0",
+            "extra_headers": {"X-Test": "1"},
+        })
+        self.assertEqual(r.status_code, 200)
+        p = r.json()["provider"]
+        self.assertNotIn("api_key", p)
+        self.assertTrue(p["has_api_key"])
+        self.assertEqual(p["api_key_preview"], "sk-s...7766")
+        self.assertFalse(p["stream"])
+        self.assertEqual(p["api_style"], "openai_responses")
+        self.assertEqual(p["user_agent"], "opencode/1.0")
+
+        # Update without re-entering api_key should keep stored secret
+        u = self.client.put(f"/api/providers/{p['id']}", json={
+            "name": "XingChi Custom Edited",
+            "base_url": "https://api.xingchi.ai/v1",
+            "model": "gpt-5",
+            "api_style": "anthropic_messages",
+            "stream": True,
+            "user_agent": "custom-agent/2.0",
+        })
+        self.assertEqual(u.status_code, 200)
+        up = u.json()["provider"]
+        self.assertTrue(up["has_api_key"])
+        self.assertEqual(up["api_key_preview"], "sk-s...7766")
+        self.assertEqual(up["api_style"], "anthropic_messages")
+        self.assertTrue(up["stream"])
+        self.assertEqual(up["user_agent"], "custom-agent/2.0")
+
+    def test_library_and_path_traversal_blocked(self):
+        track = self.out_dir / "demo-120bpm-abc"
+        track.mkdir()
+        (track / "demo.mp3").write_bytes(b"ID3test")
+        (track / "lyrics.txt").write_text("hello", encoding="utf-8")
+
+        lib = self.client.get("/api/library")
+        self.assertEqual(lib.status_code, 200)
+        self.assertEqual(len(lib.json()["tracks"]), 1)
+
+        ok = self.client.get("/api/audio/demo-120bpm-abc/demo.mp3")
+        self.assertEqual(ok.status_code, 200)
+
+        bad = self.client.get("/api/audio/demo-120bpm-abc/..%5C..%5Cconfig.json")
+        self.assertEqual(bad.status_code, 400)
+
+    def test_test_draft_uses_unsaved_form_with_stored_key(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import json, threading
+
+        seen = {}
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                return
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length", "0"))
+                seen["path"] = self.path
+                seen["ua"] = self.headers.get("User-Agent")
+                seen["auth"] = self.headers.get("Authorization")
+                seen["body"] = json.loads(self.rfile.read(n).decode())
+                raw = json.dumps({"output_text": "OK"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            created = self.client.post("/api/providers", json={
+                "name": "DraftCheck",
+                "base_url": f"http://127.0.0.1:{srv.server_address[1]}/v1",
+                "api_key": "sk-saved-12345",
+                "model": "gpt-6.3-astra",
+                "api_style": "openai_chat",
+                "stream": True,
+                "user_agent": "old-ua",
+            }).json()["provider"]
+
+            res = self.client.post("/api/providers/test-draft", json={
+                "id": created["id"],
+                "name": "DraftCheck",
+                "base_url": f"http://127.0.0.1:{srv.server_address[1]}/v1",
+                "api_key": "",
+                "model": "gpt-6.3-astra",
+                "api_style": "openai_responses",
+                "stream": False,
+                "user_agent": "opencode/2.0.22",
+            })
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertTrue(body["ok"])
+            self.assertEqual(seen["path"], "/v1/responses")
+            self.assertEqual(seen["ua"], "opencode/2.0.22")
+            self.assertEqual(seen["auth"], "Bearer sk-saved-12345")
+            self.assertFalse(seen["body"]["stream"])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_vocal_controls_and_retune_endpoint(self):
+        import math, struct, wave
+        from app import vocal_controls
+
+        cap = vocal_controls.build_styled_caption(
+            "boom bap 92 bpm",
+            vocal_gender="female",
+            vocal_tone="bright_high",
+            rap_speed="slow",
+            vocal_clarity="studio_clear",
+            vocal_custom="husky voice",
+        )
+        self.assertIn("young female rapper", cap)
+        self.assertIn("bright high crisp energetic voice", cap)
+        self.assertIn("slow deliberate articulate rap flow", cap)
+        self.assertIn("silky smooth studio master", cap)
+        self.assertIn("husky voice", cap)
+
+        inst = vocal_controls.build_styled_caption("boom bap", instrumental=True, vocal_gender="female")
+        self.assertEqual(inst, "boom bap")
+
+        track = self.out_dir / "tone-test-92bpm"
+        track.mkdir()
+        wav_in = track / "sample.wav"
+        sr = 44100
+        frames = [
+            int(12000 * math.sin(2 * math.pi * 220 * i / sr))
+            for i in range(sr)
+        ]
+        raw = b"".join(struct.pack("<hh", s, s) for s in frames)
+        with wave.open(str(wav_in), "wb") as wf:
+            wf.setparams((2, 2, sr, 0, "NONE", "not compressed"))
+            wf.writeframes(raw)
+
+        # Pure mastering path (no Rubberband)
+        master_res = self.client.post("/api/audio/retune", json={
+            "folder": "tone-test-92bpm",
+            "filename": "sample.wav",
+            "pitch_semitones": 0.0,
+            "speed_factor": 1.0,
+            "master_preset": "studio_smooth",
+        })
+        self.assertEqual(master_res.status_code, 200)
+        m_body = master_res.json()
+        self.assertTrue(m_body["ok"])
+        m_wav = track / m_body["wav"]
+        m_mp3 = track / m_body["mp3"]
+        self.assertTrue(m_wav.is_file() and m_wav.stat().st_size > 10000)
+        self.assertTrue(m_mp3.is_file() and m_mp3.stat().st_size > 2000)
+        with wave.open(str(m_wav), "rb") as wf:
+            self.assertEqual(wf.getframerate(), 48000)
+            self.assertEqual(wf.getnchannels(), 2)
+            self.assertAlmostEqual(wf.getnframes() / wf.getframerate(), 1.0, delta=0.12)
+
+        # Combined Rubberband + Warm Analog mastering path
+        res = self.client.post("/api/audio/retune", json={
+            "folder": "tone-test-92bpm",
+            "filename": "sample.wav",
+            "pitch_semitones": -3.0,
+            "speed_factor": 0.9,
+            "master_preset": "warm_analog",
+        })
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertTrue(body["ok"])
+        out_wav = track / body["wav"]
+        out_mp3 = track / body["mp3"]
+        self.assertTrue(out_wav.is_file() and out_wav.stat().st_size > 10000)
+        self.assertTrue(out_mp3.is_file() and out_mp3.stat().st_size > 2000)
+        with wave.open(str(out_wav), "rb") as wf:
+            dur = wf.getnframes() / wf.getframerate()
+            self.assertAlmostEqual(dur, 1.0 / 0.9, delta=0.15)
+
+        # Karaoke MP4 export endpoint + library + serving check
+        (track / "lyrics.txt").write_text(
+            "[intro]\n\n[verse]\nBoomer lên mic, cả team nghe đây\nMột phút nhạc căng, gửi thẳng lên mây\n\n[chorus]\nNhịp trap vang lên, bass đánh cực căng\n",
+            encoding="utf-8",
+        )
+        k_res = self.client.post("/api/audio/karaoke", json={
+            "folder": "tone-test-92bpm",
+            "filename": "sample.wav",
+        })
+        self.assertEqual(k_res.status_code, 200)
+        k_body = k_res.json()
+        self.assertTrue(k_body["ok"])
+        mp4_file = track / k_body["mp4"]
+        self.assertTrue(mp4_file.is_file() and mp4_file.stat().st_size > 15000)
+
+        served = self.client.get(k_body["mp4_url"])
+        self.assertEqual(served.status_code, 200)
+        self.assertEqual(served.headers.get("content-type"), "video/mp4")
+
+        lib = self.client.get("/api/library").json()
+        item = next(t for t in lib["tracks"] if t["folder"] == "tone-test-92bpm")
+        self.assertTrue(any(f["name"] == k_body["mp4"] for f in item["files"]))
+
+        bad = self.client.post("/api/audio/retune", json={
+            "folder": "../secret",
+            "filename": "sample.wav",
+            "pitch_semitones": 0.0,
+            "speed_factor": 1.0,
+            "master_preset": "studio_smooth",
+        })
+        self.assertEqual(bad.status_code, 400)
+
+    def test_karaoke_ass_uses_aligned_word_timings_and_lead_in(self):
+        from app.karaoke import build_karaoke_ass
+
+        aligned = [
+            {
+                "text": "Boomer lên mic",
+                "section": "VERSE",
+                "start": 4.2,
+                "end": 5.8,
+                "words": [
+                    {"text": "Boomer", "start": 4.2, "end": 4.7},
+                    {"text": "lên", "start": 4.9, "end": 5.2},
+                    {"text": "mic", "start": 5.25, "end": 5.65},
+                ],
+            },
+            {
+                "text": "Gửi thẳng lên mây",
+                "section": "CHORUS",
+                "start": 10.5,
+                "end": 12.1,
+                "words": [
+                    {"text": "Gửi", "start": 10.5, "end": 10.8},
+                    {"text": "thẳng", "start": 10.85, "end": 11.2},
+                    {"text": "lên", "start": 11.2, "end": 11.45},
+                    {"text": "mây", "start": 11.5, "end": 11.95},
+                ],
+            },
+        ]
+        ass = build_karaoke_ass(
+            lyrics="",
+            total_duration=20.0,
+            active_start=0.5,
+            active_end=19.0,
+            title="Test",
+            subtitle="94 BPM",
+            aligned_lines=aligned,
+        )
+        self.assertIn("Chuẩn bị: Boomer lên mic", ass)
+        self.assertIn("Chuẩn bị: Gửi thẳng lên mây", ass)
+        self.assertIn("0:00:04.20,0:00:05.80,KaraokeActive", ass)
+        self.assertIn(r"{\kf50}Boomer {\k20}{\kf30}lên {\k5}{\kf40}mic", ass)
+        self.assertIn("Tiếp theo: Gửi thẳng lên mây", ass)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Music Producer — Local AI Music, Studio Mastering &amp; Karaoke</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png" />
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/static/styles.css?v=8" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/static/logo.png?v=8" alt="Music Producer" class="brand-logo" />
+      <div>
+        <h1>Music Producer</h1>
+        <span class="sub">Local AI Music · Studio Mastering · Whisper Karaoke · BYOM &amp; MCP</span>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="studio">Studio</button>
+      <button class="tab-btn" data-tab="byom">BYOM Models</button>
+      <button class="tab-btn" data-tab="system">Hệ thống &amp; Cài đặt</button>
+    </nav>
+    <div class="status-pills">
+      <span id="pill-byom" class="pill">BYOM: ...</span>
+      <span id="pill-engine" class="pill">Engine: ...</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: STUDIO -->
+    <section id="tab-studio" class="tab-panel active">
+      <div class="grid-2">
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <h2>1. Trợ lý viết lời &amp; phối (BYOM Copilot)</h2>
+              <select id="studio-provider-select" class="compact-select"></select>
+            </div>
+            <label class="field">
+              <span>Ý tưởng bài hát (tiếng Việt hoặc tiếng Anh)</span>
+              <textarea id="byom-brief" rows="3" placeholder="VD: Rap diss vui 1 phút cho ku Hải, 130 BPM, trap beat sôi động..."></textarea>
+            </label>
+            <div class="row-actions">
+              <button id="btn-byom-compose" class="btn btn-amber">Viết lời &amp; tự điền Studio</button>
+              <span id="byom-stream-status" class="muted"></span>
+            </div>
+            <pre id="byom-stream-log" class="console small hidden"></pre>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>2. Tạo nhạc bằng ACE-Step 1.5</h2>
+              <span class="muted">48 kHz Stereo + 256k MP3</span>
+            </div>
+            <div class="grid-form">
+              <label class="field">
+                <span>Tên file / Track</span>
+                <input id="gen-title" type="text" value="ai-track" />
+              </label>
+              <label class="field">
+                <span>Model ACE-Step</span>
+                <select id="gen-model">
+                  <option value="acestep-v15-sft" selected>SFT 2B (Heun mượt + rõ chữ, sẵn máy)</option>
+                  <option value="acestep-v15-turbo">Turbo 2B (8 steps, nhanh, sẵn máy)</option>
+                  <option value="acestep-v15-xl-sft">XL SFT 4B (Siêu mượt — tự tải ~18.6 GB lần đầu)</option>
+                  <option value="acestep-v15-xl-turbo">XL Turbo 4B (Nhanh &amp; mượt — tự tải ~18.6 GB lần đầu)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>BPM</span>
+                <input id="gen-bpm" type="number" min="40" max="240" value="92" />
+              </label>
+              <label class="field">
+                <span>Thời lượng (giây)</span>
+                <input id="gen-duration" type="number" min="10" max="240" value="60" />
+              </label>
+              <label class="field">
+                <span>Ngôn ngữ hát</span>
+                <select id="gen-lang">
+                  <option value="vi" selected>Tiếng Việt (vi)</option>
+                  <option value="en">English (en)</option>
+                  <option value="ja">Japanese (ja)</option>
+                  <option value="zh">Chinese (zh)</option>
+                  <option value="unknown">Auto (unknown)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Seed (-1 = ngẫu nhiên)</span>
+                <input id="gen-seed" type="number" min="-1" max="2147483647" value="-1" />
+              </label>
+              <label class="field">
+                <span>Steps</span>
+                <input id="gen-steps" type="number" min="1" max="100" value="36" />
+              </label>
+            </div>
+
+            <div class="subpanel">
+              <div class="subpanel-title">Cấu hình Giọng &amp; Flow Rap</div>
+              <div class="grid-form">
+                <label class="field">
+                  <span>Giới tính giọng</span>
+                  <select id="gen-gender">
+                    <option value="male" selected>Nam (Male)</option>
+                    <option value="female">Nữ (Female)</option>
+                    <option value="duet">Song ca Nam &amp; Nữ</option>
+                    <option value="auto">Tự động</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Chất giọng / Tone</span>
+                  <select id="gen-tone">
+                    <option value="deep_bass">Trầm dày (Deep Bass)</option>
+                    <option value="warm_mid" selected>Trầm ấm tự nhiên</option>
+                    <option value="bright_high">Cao sáng sắc nét</option>
+                    <option value="aggressive">Gắt battle rap</option>
+                    <option value="playful">Hài hước chill</option>
+                    <option value="auto">Tự động</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Tốc độ đọc Rap</span>
+                  <select id="gen-rap-speed">
+                    <option value="slow">Chậm, rõ từng chữ</option>
+                    <option value="medium" selected>Vừa phải tự nhiên</option>
+                    <option value="fast">Nhanh dồn dập</option>
+                    <option value="double_time">Cực nhanh (Double-time)</option>
+                    <option value="auto">Tự động</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Độ rõ chữ</span>
+                  <select id="gen-clarity">
+                    <option value="studio_clear" selected>Mượt &amp; rõ chữ (Studio Glue)</option>
+                    <option value="balanced">Cân bằng</option>
+                    <option value="raw_live">Raw battle live</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Sampler (độ mượt AI)</span>
+                  <select id="gen-sampler">
+                    <option value="heun" selected>Heun 2nd-order — mượt nhất</option>
+                    <option value="euler">Euler — nhanh / Turbo</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Studio Mastering</span>
+                  <select id="gen-master">
+                    <option value="studio_smooth" selected>Studio Smooth (Mượt chuẩn phòng thu)</option>
+                    <option value="warm_analog">Warm Analog (Ấm, giảm chói gắt)</option>
+                    <option value="club_punch">Club Punch (Bass căng &amp; sáng)</option>
+                    <option value="off">Tắt Mastering (Raw AI)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>CFG (bám lời &amp; giọng)</span>
+                  <input id="gen-cfg" type="number" step="0.5" min="1" max="12" value="4.5" />
+                </label>
+                <label class="field">
+                  <span>Shift (cân bằng rõ chữ)</span>
+                  <input id="gen-shift" type="number" step="0.5" min="1" max="5" value="2.0" />
+                </label>
+                <label class="field">
+                  <span>Pitch Shift (nửa cung)</span>
+                  <input id="gen-pitch" type="number" step="0.5" min="-6" max="6" value="0" />
+                </label>
+                <label class="field">
+                  <span>Tốc độ xuất (0.75x..1.35x)</span>
+                  <input id="gen-speed-factor" type="number" step="0.05" min="0.75" max="1.35" value="1.0" />
+                </label>
+              </div>
+              <label class="inline-check" style="margin-top:8px;">
+                <input id="gen-cot-caption" type="checkbox" checked />
+                <span>Cho 5Hz-LM tự trau chuốt phối khí (CoT Caption)</span>
+              </label>
+              <label class="field" style="margin-top:8px;">
+                <span>Custom mô tả giọng (tuỳ chọn)</span>
+                <input id="gen-vocal-custom" type="text" placeholder="VD: giọng nam miền Bắc khàn nhẹ, nhấn nhá từng chữ kiểu Max Caster..." />
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Style Caption (thể loại, nhạc cụ, không khí beat)</span>
+              <textarea id="gen-caption" rows="2">East Coast old-school boom bap battle rap beat, heavy acoustic kick, cracking snare on 2 and 4, dramatic brass horn stabs, deep gritty bassline</textarea>
+            </label>
+
+            <div class="field">
+              <div class="label-row">
+                <span>Lời bài hát (Lyrics)</span>
+                <div class="tag-chips">
+                  <button type="button" class="chip" data-tag="[intro]">+[intro]</button>
+                  <button type="button" class="chip" data-tag="[verse]">+[verse]</button>
+                  <button type="button" class="chip" data-tag="[chorus]">+[chorus]</button>
+                  <button type="button" class="chip" data-tag="[outro]">+[outro]</button>
+                </div>
+              </div>
+              <textarea id="gen-lyrics" rows="8">[intro]
+
+[verse]
+Boomer lên mic, cả team nghe đây
+Một phút nhạc căng, gửi thẳng lên mây
+
+[chorus]
+Nhịp trap vang lên, bass đánh cực căng
+Không cần nói nhiều, nghe là thấy hăng
+
+[outro]
+Hết beat rồi nhé, hẹn gặp ngày mai</textarea>
+            </div>
+
+            <div class="row-actions">
+              <label class="inline-check">
+                <input id="gen-instrumental" type="checkbox" />
+                <span>Chỉ beat không lời (Instrumental)</span>
+              </label>
+              <label class="inline-check">
+                <input id="gen-export-video" type="checkbox" checked />
+                <span>Tự xuất Video Karaoke MP4 kèm lời</span>
+              </label>
+              <button id="btn-generate" class="btn btn-emerald">Tạo Nhạc Ngay</button>
+            </div>
+            <pre id="gen-log" class="console hidden"></pre>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <h2>Trình phát (Now Playing)</h2>
+              <span id="player-title" class="muted">Chưa chọn bài</span>
+            </div>
+            <audio id="audio-player" controls preload="metadata"></audio>
+            <video id="video-player" controls playsinline class="hidden" style="width:100%; border-radius:10px; margin-top:8px; background:#000;"></video>
+            <div class="row-actions">
+              <a id="btn-download-playing" class="btn btn-ghost btn-sm hidden" download>Tải file đang phát</a>
+              <button type="button" id="btn-export-karaoke" class="btn btn-emerald btn-sm hidden">Xuất Video Karaoke MP4</button>
+              <span id="karaoke-status" class="muted"></span>
+            </div>
+            <div id="player-links" class="row-actions"></div>
+
+            <div id="retune-bar" class="subpanel hidden" style="margin-top:12px;">
+              <div class="subpanel-title">Làm mượt / Master &amp; Chỉnh Pitch / Tốc độ bài đang phát (1 giây)</div>
+              <div class="grid-form">
+                <label class="field">
+                  <span>Studio Mastering</span>
+                  <select id="retune-master">
+                    <option value="studio_smooth" selected>Studio Smooth (Mượt chuẩn phòng thu)</option>
+                    <option value="warm_analog">Warm Analog (Ấm, giảm chói gắt)</option>
+                    <option value="club_punch">Club Punch (Bass căng &amp; sáng)</option>
+                    <option value="off">Chỉ Pitch / Tốc độ (Không Master)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Độ cao giọng (-6 trầm .. +6 cao)</span>
+                  <input id="retune-pitch" type="number" step="0.5" min="-6" max="6" value="0" />
+                </label>
+                <label class="field">
+                  <span>Tốc độ (0.75x chậm .. 1.35x nhanh)</span>
+                  <input id="retune-speed" type="number" step="0.05" min="0.75" max="1.35" value="1.0" />
+                </label>
+              </div>
+              <div class="row-actions">
+                <button type="button" id="btn-retune" class="btn btn-amber btn-sm">Áp dụng Master / Retune (1 giây)</button>
+                <span id="retune-status" class="muted"></span>
+              </div>
+            </div>
+
+            <div id="player-text-viewer" class="text-viewer hidden">
+              <div class="card-head" style="margin-bottom:6px;">
+                <span id="player-viewer-name" class="muted" style="font-weight:600;">lyrics.txt</span>
+                <div class="row-actions" style="margin-top:0;">
+                  <button type="button" id="btn-load-lyrics" class="btn btn-emerald btn-sm">Nạp lời vào Studio</button>
+                  <button type="button" id="btn-close-viewer" class="btn btn-ghost btn-sm">Đóng</button>
+                </div>
+              </div>
+              <pre id="player-text-content" class="console"></pre>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Thư viện nhạc đã xuất</h2>
+              <button id="btn-refresh-lib" class="btn btn-ghost">Làm mới</button>
+            </div>
+            <div id="library-meta" class="muted small-text"></div>
+            <div id="library-list" class="library-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: BYOM MODELS -->
+    <section id="tab-byom" class="tab-panel">
+      <div class="byom-layout">
+        <aside class="card sidebar">
+          <div class="card-head">
+            <h2>Danh sách Model</h2>
+            <button id="btn-new-provider" class="btn btn-amber btn-sm">+ Thêm mới</button>
+          </div>
+          <div id="provider-list" class="provider-list"></div>
+        </aside>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 id="provider-form-title">Cấu hình Bring Your Own Model</h2>
+            <div class="row-actions">
+              <button id="btn-activate-provider" class="btn btn-ghost">Đặt làm Active</button>
+              <button id="btn-delete-provider" class="btn btn-danger">Xóa</button>
+            </div>
+          </div>
+
+          <form id="provider-form" class="stack-sm">
+            <input id="p-id" type="hidden" />
+            <div class="grid-form">
+              <label class="field">
+                <span>Tên hiển thị</span>
+                <input id="p-name" type="text" required placeholder="VD: XingChiAPI / OpenCode" />
+              </label>
+              <label class="field">
+                <span>Kiểu API Response</span>
+                <select id="p-api-style">
+                  <option value="openai_chat">OpenAI Chat Completions (/chat/completions)</option>
+                  <option value="openai_responses">OpenAI Responses API (/responses)</option>
+                  <option value="anthropic_messages">Anthropic Messages (/messages)</option>
+                  <option value="gemini_generate">Google Gemini (:generateContent)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Stream Mode (stream = true / false)</span>
+                <select id="p-stream">
+                  <option value="true">stream = true (SSE Streaming)</option>
+                  <option value="false">stream = false (JSON 1 lần)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Timeout (giây)</span>
+                <input id="p-timeout" type="number" min="5" max="600" value="60" />
+              </label>
+            </div>
+
+            <div class="grid-form">
+              <label class="field span-2">
+                <span>Base URL</span>
+                <input id="p-base-url" type="url" required placeholder="https://opencode.ai/zen/go/v1 hoặc https://api.xingchiapi.com/v1" />
+              </label>
+              <label class="field">
+                <span>Endpoint Override (tuỳ chọn)</span>
+                <input id="p-endpoint-path" type="text" placeholder="Để trống = tự nối theo API style" />
+              </label>
+            </div>
+
+            <div class="grid-form">
+              <label class="field">
+                <span>Model ID</span>
+                <div class="input-group">
+                  <input id="p-model" type="text" placeholder="gpt-5-mini / claude-sonnet-4-5" />
+                  <button type="button" id="btn-fetch-models" class="btn btn-ghost btn-sm">Lấy DS</button>
+                </div>
+              </label>
+              <label class="field">
+                <span>API Key <small id="p-key-status" class="muted"></small></span>
+                <div class="input-group">
+                  <input id="p-api-key" type="password" placeholder="Nhập key mới (để trống nếu giữ key cũ)" autocomplete="off" />
+                  <button type="button" id="btn-toggle-key" class="btn btn-ghost btn-sm">Hiện</button>
+                </div>
+              </label>
+            </div>
+
+            <div id="fetched-models-wrap" class="tag-chips hidden"></div>
+
+            <label class="field">
+              <div class="label-row">
+                <span>User-Agent Header</span>
+                <div class="tag-chips">
+                  <button type="button" class="chip ua-chip" data-ua="opencode/2.0.22">opencode/2.0.22</button>
+                  <button type="button" class="chip ua-chip" data-ua="opencode/1.0">opencode/1.0</button>
+                  <button type="button" class="chip ua-chip" data-ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36">Chrome UA</button>
+                  <button type="button" class="chip ua-chip" data-ua="MusicStudioApp/1.0">MusicStudioApp/1.0</button>
+                  <button type="button" class="chip ua-chip" data-ua="curl/8.7.1">curl/8.7.1</button>
+                </div>
+              </div>
+              <input id="p-user-agent" type="text" placeholder="opencode/2.0.22" />
+            </label>
+
+            <div class="grid-form">
+              <label class="field">
+                <span>Temperature</span>
+                <input id="p-temp" type="number" step="0.1" min="0" max="2" value="0.7" />
+              </label>
+              <label class="field">
+                <span>Max Tokens</span>
+                <input id="p-max-tokens" type="number" min="32" max="32000" value="1200" />
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Extra Headers (JSON object)</span>
+              <textarea id="p-extra-headers" rows="2" placeholder='{"X-Custom-Client": "studio"}'>{}</textarea>
+            </label>
+
+            <div class="row-actions">
+              <button type="submit" class="btn btn-amber">Lưu Cấu Hình</button>
+              <button type="button" id="btn-test-provider" class="btn btn-emerald">Test Kết Nối</button>
+              <label class="inline-check">
+                <input id="p-clear-key" type="checkbox" />
+                <span>Xóa API Key đang lưu</span>
+              </label>
+            </div>
+          </form>
+
+          <pre id="provider-test-result" class="console small hidden"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SYSTEM & AUTO-INSTALL -->
+    <section id="tab-system" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>Trạng thái Phần cứng &amp; Dependency</h2>
+            <button id="btn-refresh-status" class="btn btn-ghost">Kiểm tra lại</button>
+          </div>
+          <div id="status-grid" class="status-grid"></div>
+          <div class="row-actions" style="margin-top: 14px;">
+            <button id="btn-auto-install" class="btn btn-amber">Auto-Install Dependency (ACE-Step 1.5)</button>
+          </div>
+          <pre id="install-log" class="console hidden"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Cấu hình Engine ACE-Step 1.5</h2>
+          </div>
+          <form id="engine-form" class="stack-sm">
+            <label class="field">
+              <span>Thư mục ACE-Step 1.5</span>
+              <input id="e-acestep-dir" type="text" />
+            </label>
+            <label class="field">
+              <span>Thư mục xuất nhạc (Output Dir)</span>
+              <input id="e-output-dir" type="text" />
+            </label>
+            <div class="grid-form">
+              <label class="field">
+                <span>DiT Model Config</span>
+                <input id="e-dit-config" type="text" value="acestep-v15-turbo" />
+              </label>
+              <label class="field">
+                <span>5Hz LM Model</span>
+                <select id="e-lm-model">
+                  <option value="acestep-5Hz-lm-1.7B">acestep-5Hz-lm-1.7B</option>
+                  <option value="acestep-5Hz-lm-0.6B">acestep-5Hz-lm-0.6B</option>
+                  <option value="acestep-5Hz-lm-4B">acestep-5Hz-lm-4B</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Precision (ROCm Dtype)</span>
+                <select id="e-dtype">
+                  <option value="bfloat16">bfloat16 (khuyên dùng RX 9070 XT)</option>
+                  <option value="float16">float16</option>
+                  <option value="float32">float32</option>
+                </select>
+              </label>
+            </div>
+            <label class="inline-check">
+              <input id="e-offload" type="checkbox" checked />
+              <span>Offload to CPU RAM khi chuyển stage (tiết kiệm VRAM)</span>
+            </label>
+            <div class="row-actions">
+              <button type="submit" class="btn btn-emerald">Lưu cấu hình Engine</button>
+              <span id="engine-save-msg" class="muted"></span>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js?v=8"></script>
+</body>
+</html>
