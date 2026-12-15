@@ -256,10 +256,6 @@ def build_karaoke_ass(
 
     events: list[str] = []
     full_end = _fmt_ass_time(total_duration)
-    if title.strip():
-        events.append(f"Dialogue: 2,0:00:00.00,{full_end},Header,,0,0,0,,{_ass_escape(title.strip())}")
-    if subtitle.strip():
-        events.append(f"Dialogue: 2,0:00:00.00,{full_end},SubHeader,,0,0,0,,{_ass_escape(subtitle.strip())}")
 
     if aligned_lines:
         prev_slot_dlg_end = [-1.0, -1.0]
@@ -276,7 +272,7 @@ def build_karaoke_ass(
                     d_e = max(d_s + 0.1, start_i - 1.5 + (step_i + 1) * 0.5)
                     if d_e > d_s and d_s < start_i:
                         events.append(
-                            f"Dialogue: 1,{_fmt_ass_time(d_s)},{_fmt_ass_time(min(start_i, d_e))},Countdown,,0,0,0,,{{\\pos(640,250)}}{dots}"
+                            f"Dialogue: 1,{_fmt_ass_time(d_s)},{_fmt_ass_time(min(start_i, d_e))},Countdown,,0,0,0,,{{\\pos(640,245)}}{dots}"
                         )
 
             slot = idx % 2
@@ -295,12 +291,6 @@ def build_karaoke_ass(
                 dlg_end = min(dlg_end, max(end_i, next_same_start - 0.15))
             dlg_end = max(dlg_start + 0.1, dlg_end)
             prev_slot_dlg_end[slot] = dlg_end
-
-            section = str(item.get("section") or "")
-            if section:
-                events.append(
-                    f"Dialogue: 1,{_fmt_ass_time(start_i)},{_fmt_ass_time(end_i)},Section,,0,0,0,,{{\\pos(640,205)}}[{_ass_escape(section)}]"
-                )
 
             words = item.get("words") or []
             if words:
@@ -357,10 +347,6 @@ def build_karaoke_ass(
     for idx, (item, (start_i, end_i)) in enumerate(zip(lines, timings)):
         t_start = _fmt_ass_time(start_i)
         t_end = _fmt_ass_time(end_i)
-        if item["section"]:
-            events.append(
-                f"Dialogue: 1,{t_start},{t_end},Section,,0,0,0,,{{\\pos(640,205)}}[{_ass_escape(item['section'])}]"
-            )
         words = item["text"].split()
         k_text = _format_karaoke_words(words, end_i - start_i)
         events.append(
@@ -544,7 +530,7 @@ def render_karaoke_mp4(
     ass_path.write_text(ass_text, encoding="utf-8-sig")
     try:
         fc = (
-            f"color=c=#0b1020:s=1280x720:r=30:d={total_duration:.3f}[bg];"
+            f"color=c=#000000:s=1280x720:r=30:d={total_duration:.3f}[bg];"
             f"[0:a]showwaves=s=1280x140:mode=cline:rate=30:colors=0x38bdf8|0xf59e0b[wave];"
             f"[bg][wave]overlay=0:565:shortest=1,ass={ass_path.name}[v]"
         )

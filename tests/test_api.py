@@ -314,10 +314,33 @@ class ApiTests(unittest.TestCase):
         self.assertIn("● ● ●", ass)
         self.assertIn("● ●", ass)
         self.assertIn("●", ass)
+        self.assertNotIn(",Header,", ass)
+        self.assertNotIn(",SubHeader,", ass)
+        self.assertNotIn(",Section,", ass)
+        self.assertNotIn("[VERSE]", ass)
+        self.assertNotIn("[CHORUS]", ass)
         self.assertIn("0:00:02.20,0:00:06.10,KaraokeTop", ass)
         self.assertIn(r"{\pos(640,305)}{\k200}{\kf50}Boomer {\k20}{\kf30}lên {\k5}{\kf40}mic", ass)
         self.assertIn("0:00:08.50,0:00:12.40,KaraokeBot", ass)
         self.assertIn(r"{\pos(640,390)}{\k200}{\kf30}Gửi {\k5}{\kf35}thẳng {\kf25}lên {\k5}{\kf45}mây", ass)
+
+        # Also verify fallback ASS omits header/section tags and source filtergraph uses #000000.
+        ass_fb = build_karaoke_ass(
+            lyrics="[intro]\n\n[verse]\nBoomer lên mic\n",
+            total_duration=12.0,
+            active_start=1.0,
+            active_end=10.0,
+            title="Should Hide Title",
+            subtitle="Should Hide Subtitle",
+            aligned_lines=None,
+        )
+        self.assertNotIn(",Header,", ass_fb)
+        self.assertNotIn(",SubHeader,", ass_fb)
+        self.assertNotIn(",Section,", ass_fb)
+        self.assertNotIn("Should Hide", ass_fb)
+        self.assertNotIn("[VERSE]", ass_fb)
+        karaoke_src = (Path(__file__).resolve().parent.parent / "app" / "karaoke.py").read_text(encoding="utf-8")
+        self.assertIn("color=c=#000000:s=1280x720", karaoke_src)
 
     def test_karaoke_anchor_alignment_handles_skips_beat_drops_and_offset(self):
         import numpy as np
