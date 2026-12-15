@@ -1,0 +1,40 @@
+services:
+  music-producer:
+    build: .
+    image: ghcr.io/vodacthe/vdt-music-producer:latest
+    container_name: vdt-music-producer
+    ports:
+      - "7865:7865"
+    environment:
+      - MUSIC_STUDIO_CONFIG_PATH=/data/config.json
+      - MUSIC_STUDIO_OUTPUT_DIR=/music
+      - MUSIC_STUDIO_ACESTEP_DIR=/engine/ACE-Step-1.5
+      - MUSIC_STUDIO_HOST=0.0.0.0
+      - MUSIC_STUDIO_PORT=7865
+    volumes:
+      - ./docker-data/config:/data
+      - ./docker-data/music:/music
+      - ./docker-data/engine:/engine
+    command:
+      - --openCodeKey
+      - ${OPENCODE_KEY:-}
+      - --device
+      - ${MUSIC_STUDIO_DEVICE:-auto}
+    restart: unless-stopped
+
+    # --- Optional NVIDIA GPU passthrough ---
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+    # --- Optional AMD ROCm GPU passthrough (Linux) ---
+    # devices:
+    #   - /dev/kfd:/dev/kfd
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - video
+    #   - render

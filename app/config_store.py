@@ -24,11 +24,17 @@ def _config_path() -> Path:
 
 
 def _default_acestep_dir() -> str:
+    env_dir = os.environ.get("MUSIC_STUDIO_ACESTEP_DIR")
+    if env_dir:
+        return env_dir
     sibling = APP_ROOT.parent / "ACE-Step-1.5"
     return str(sibling)
 
 
 def _default_output_dir() -> str:
+    env_dir = os.environ.get("MUSIC_STUDIO_OUTPUT_DIR")
+    if env_dir:
+        return env_dir
     return str(Path.home().resolve() / "Music" / "Antigravity")
 
 

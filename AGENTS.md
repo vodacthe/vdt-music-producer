@@ -63,6 +63,25 @@ If using a compiled Release binary instead of Python source:
 }
 ```
 
+If using the Docker image (`ghcr.io/vodacthe/vdt-music-producer:latest`) as MCP server:
+```json
+{
+  "mcpServers": {
+    "music-producer": {
+      "command": "docker",
+      "args": [
+        "run", "-i", "--rm",
+        "-v", "<ABS_DATA_DIR>:/data",
+        "-v", "<ABS_MUSIC_DIR>:/music",
+        "-v", "<ABS_ENGINE_DIR>:/engine",
+        "ghcr.io/vodacthe/vdt-music-producer:latest",
+        "--mcp", "--openCodeKey", ""
+      ]
+    }
+  }
+}
+```
+
 ### Claude Code
 ```bash
 claude mcp add music-producer -- <ABS_REPO_PATH>/.venv/bin/python <ABS_REPO_PATH>/app/mcp_server.py --openCodeKey ""

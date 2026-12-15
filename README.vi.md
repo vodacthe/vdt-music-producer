@@ -66,6 +66,30 @@ cd vdt-music-producer
 
 Ở lần tạo nhạc đầu tiên, vào tab **Hệ thống & Cài đặt** bấm **Auto-Install Dependency (ACE-Step 1.5)** để tool tự nhận GPU/CPU, cài PyTorch (ROCm / CUDA / CPU) và Whisper.
 
+### Cách 3 — Chạy bằng Docker (`ghcr.io/vodacthe/vdt-music-producer:latest`)
+
+```bash
+# 1. Chạy Web UI bằng Docker Compose (tự lưu config, nhạc & ACE-Step ra thư mục docker-data/)
+docker compose up -d
+# Hoặc chạy trực tiếp từ image GHCR:
+docker run -d --name vdt-music-producer -p 7865:7865 \
+  -v $(pwd)/docker-data/config:/data \
+  -v $(pwd)/docker-data/music:/music \
+  -v $(pwd)/docker-data/engine:/engine \
+  ghcr.io/vodacthe/vdt-music-producer:latest --openCodeKey ""
+
+# 2. Chạy lệnh Headless CLI trong Docker
+docker run --rm -v $(pwd)/docker-data/music:/music \
+  ghcr.io/vodacthe/vdt-music-producer:latest status --openCodeKey "" --device cpu
+
+# 3. Dùng Docker làm stdio MCP Server cho AI Agent
+docker run -i --rm \
+  -v $(pwd)/docker-data/config:/data \
+  -v $(pwd)/docker-data/music:/music \
+  -v $(pwd)/docker-data/engine:/engine \
+  ghcr.io/vodacthe/vdt-music-producer:latest --mcp --openCodeKey ""
+```
+
 ---
 
 ## Cấu hình MCP cho các AI Agent (Claude, Codex, Copilot, Antigravity)

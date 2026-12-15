@@ -107,6 +107,7 @@ def find_acestep_python(acestep_dir: Path) -> Path | None:
         acestep_dir / "venv" / "Scripts" / "python.exe",
         acestep_dir / ".venv" / "Scripts" / "python.exe",
         acestep_dir / "venv_rocm" / "bin" / "python",
+        acestep_dir / "venv" / "bin" / "python",
         acestep_dir / ".venv" / "bin" / "python",
     ]
     for p in candidates:
@@ -230,7 +231,7 @@ async def stream_install_engine(engine_cfg: dict) -> AsyncIterator[str]:
         yield f"[Setup] Tao moi truong {venv_name} bang {base}..."
         async for line in _run_stream([*base, "-m", "venv", str(venv_dir)], acestep_dir):
             yield line
-        py = venv_dir / "Scripts" / "python.exe"
+        py = venv_dir / ("Scripts" if os.name == "nt" else "bin") / ("python.exe" if os.name == "nt" else "python")
 
     yield "[Setup] Nang cap pip va cai pip-system-certs..."
     async for line in _run_stream([str(py), "-m", "pip", "install", "--upgrade", "pip", "pip-system-certs"], acestep_dir):

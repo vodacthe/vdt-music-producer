@@ -70,6 +70,30 @@ cd vdt-music-producer
 
 On the first AI generation, open **System & Settings** in the Web UI (or call `POST /api/setup/install`) to auto-install ACE-Step 1.5 (`ROCm 7.2.1` for discrete AMD, `CUDA 12.8` for NVIDIA, or `PyTorch CPU` + Whisper alignment).
 
+### Option C — Docker (`ghcr.io/vodacthe/vdt-music-producer:latest`)
+
+```bash
+# 1. Pull pre-built image from GitHub Container Registry & run with Compose
+docker compose up -d
+# Or run directly:
+docker run -d --name vdt-music-producer -p 7865:7865 \
+  -v $(pwd)/docker-data/config:/data \
+  -v $(pwd)/docker-data/music:/music \
+  -v $(pwd)/docker-data/engine:/engine \
+  ghcr.io/vodacthe/vdt-music-producer:latest --openCodeKey ""
+
+# 2. Headless CLI inside Docker
+docker run --rm -v $(pwd)/docker-data/music:/music \
+  ghcr.io/vodacthe/vdt-music-producer:latest status --openCodeKey "" --device cpu
+
+# 3. Containerized stdio MCP Server (for Claude/Codex/Copilot/Antigravity)
+docker run -i --rm \
+  -v $(pwd)/docker-data/config:/data \
+  -v $(pwd)/docker-data/music:/music \
+  -v $(pwd)/docker-data/engine:/engine \
+  ghcr.io/vodacthe/vdt-music-producer:latest --mcp --openCodeKey ""
+```
+
 ---
 
 ## AI Agent & MCP Integration (Zero Studio Key Required)

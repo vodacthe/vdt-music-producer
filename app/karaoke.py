@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -26,6 +27,7 @@ def _resolve_align_worker() -> Path:
 
 ALIGN_WORKER_PATH = _resolve_align_worker()
 _SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
+_DEFAULT_FONT = "Segoe UI" if os.name == "nt" else "DejaVu Sans"
 
 
 def _ass_escape(text: str) -> str:
@@ -176,11 +178,11 @@ def build_karaoke_ass(
         "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        "Style: Header,Segoe UI,32,&H0024BFFB,&H00FFFFFF,&H000A0F1D,&H80000000,-1,0,0,0,100,100,0,0,1,2,1,8,40,40,32,1",
-        "Style: SubHeader,Segoe UI,20,&H00B8A394,&H00FFFFFF,&H000A0F1D,&H80000000,0,0,0,0,100,100,0,0,1,1,0,8,40,40,72,1",
-        "Style: Section,Segoe UI,22,&H00F8BD38,&H00FFFFFF,&H000A0F1D,&H80000000,-1,0,0,0,100,100,1,0,1,2,0,5,40,40,0,1",
-        "Style: KaraokeActive,Segoe UI,48,&H0024BFFB,&H00FFFFFF,&H00120B08,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,5,60,60,0,1",
-        "Style: KaraokeNext,Segoe UI,30,&H66CBD5E1,&H66CBD5E1,&H80080D1A,&H00000000,-1,0,0,0,100,100,0,0,1,2,1,2,80,80,195,1",
+        f"Style: Header,{_DEFAULT_FONT},32,&H0024BFFB,&H00FFFFFF,&H000A0F1D,&H80000000,-1,0,0,0,100,100,0,0,1,2,1,8,40,40,32,1",
+        f"Style: SubHeader,{_DEFAULT_FONT},20,&H00B8A394,&H00FFFFFF,&H000A0F1D,&H80000000,0,0,0,0,100,100,0,0,1,1,0,8,40,40,72,1",
+        f"Style: Section,{_DEFAULT_FONT},22,&H00F8BD38,&H00FFFFFF,&H000A0F1D,&H80000000,-1,0,0,0,100,100,1,0,1,2,0,5,40,40,0,1",
+        f"Style: KaraokeActive,{_DEFAULT_FONT},48,&H0024BFFB,&H00FFFFFF,&H00120B08,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,5,60,60,0,1",
+        f"Style: KaraokeNext,{_DEFAULT_FONT},30,&H66CBD5E1,&H66CBD5E1,&H80080D1A,&H00000000,-1,0,0,0,100,100,0,0,1,2,1,2,80,80,195,1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
