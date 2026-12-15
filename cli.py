@@ -9,6 +9,7 @@ import sys
 from typing import Any
 
 from app import bootstrap, byom, cli_config, config_store, engine
+from app.vocal_controls import ARTIST_TAG
 
 
 def _jprint(data: Any) -> None:
@@ -141,6 +142,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_ret.add_argument("--master", default="studio_smooth", choices=["studio_smooth", "warm_analog", "club_punch", "off"])
     cli_config.add_config_args(p_ret)
 
+    p_tag = sub.add_parser("retag", help="Rewrite artist metadata on existing WAV/MP3/MP4 files")
+    p_tag.add_argument("--folder", required=True)
+    p_tag.add_argument("--file", default=None)
+    p_tag.add_argument("--artist", default=ARTIST_TAG)
+    cli_config.add_config_args(p_tag)
+
     p_kar = sub.add_parser("karaoke", help="Render karaoke MP4 for an existing track")
     p_kar.add_argument("--folder", required=True)
     p_kar.add_argument("--file", required=True)
@@ -216,6 +223,17 @@ def main(argv: list[str] | None = None) -> int:
             "wav_path": str((folder_dir / out["wav"]).resolve()),
             "mp3_path": str((folder_dir / out["mp3"]).resolve()),
         })
+        return 0
+
+    if args.command == "retag":
+        cfg = config_store.load_config()
+        out = engine.retag_media_files(
+            cfg["engine"]["output_dir"],
+            args.folder,
+            filename=args.file,
+            artist=args.artist,
+        )
+        _jprint({"ok": True, **out})
         return 0
 
     if args.command == "karaoke":

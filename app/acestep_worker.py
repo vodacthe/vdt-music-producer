@@ -64,7 +64,7 @@ def main() -> None:
     if app_root not in sys.path:
         sys.path.append(app_root)
     from app.karaoke import render_karaoke_mp4
-    from app.vocal_controls import apply_rubberband_wav, apply_studio_mastering, encode_mp3
+    from app.vocal_controls import apply_rubberband_wav, apply_studio_mastering, encode_mp3, tag_media_file
 
     gpu_label = torch.cuda.get_device_name(0) if effective_device != "cpu" else "CPU"
     print(f"[Worker] PyTorch {torch.__version__} | Device: {effective_device} ({gpu_label})", flush=True)
@@ -229,6 +229,9 @@ def main() -> None:
             apply_studio_mastering(ffmpeg, pre_master_wav, wav_out, preset=master_preset)
         finally:
             pre_master_wav.unlink(missing_ok=True)
+
+    if master_preset == "off" and not (abs(pitch_semitones) > 0.01 or abs(speed_factor - 1.0) > 0.005):
+        tag_media_file(ffmpeg, wav_out)
 
     encode_mp3(ffmpeg, wav_out, mp3_out)
     lyrics_out.write_text(lyrics + "\n", encoding="utf-8")

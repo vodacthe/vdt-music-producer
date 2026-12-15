@@ -42,6 +42,8 @@ MASTER_PRESETS = {
     "off": "",
 }
 
+ARTIST_TAG = "VDT Music Producer"
+
 
 def apply_studio_mastering(
     ffmpeg: str,
@@ -60,6 +62,7 @@ def apply_studio_mastering(
         [
             ffmpeg, "-y", "-v", "error", "-i", str(src_wav),
             "-filter:a", flt, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
+            "-metadata", f"artist={ARTIST_TAG}",
             str(dst_wav),
         ],
         check=True,
@@ -108,13 +111,15 @@ def apply_rubberband_wav(
     pitch_ratio = 2.0 ** (pitch_semitones / 12.0)
     flt = f"rubberband=tempo={speed_factor:.5f}:pitch={pitch_ratio:.6f}:formant=preserved"
     res = subprocess.run(
-        [ffmpeg, "-y", "-v", "error", "-i", str(src_wav), "-filter:a", f"{flt}:pitchq=quality", str(dst_wav)],
+        [ffmpeg, "-y", "-v", "error", "-i", str(src_wav), "-filter:a", f"{flt}:pitchq=quality",
+         "-metadata", f"artist={ARTIST_TAG}", str(dst_wav)],
         capture_output=True,
         text=True,
     )
     if res.returncode != 0:
         subprocess.run(
-            [ffmpeg, "-y", "-v", "error", "-i", str(src_wav), "-filter:a", flt, str(dst_wav)],
+            [ffmpeg, "-y", "-v", "error", "-i", str(src_wav), "-filter:a", flt,
+             "-metadata", f"artist={ARTIST_TAG}", str(dst_wav)],
             check=True,
             capture_output=True,
             text=True,
@@ -123,7 +128,25 @@ def apply_rubberband_wav(
 
 def encode_mp3(ffmpeg: str, wav_path: Path, mp3_path: Path) -> None:
     subprocess.run(
-        [ffmpeg, "-y", "-v", "error", "-i", str(wav_path), "-codec:a", "libmp3lame", "-b:a", "256k", str(mp3_path)],
+        [ffmpeg, "-y", "-v", "error", "-i", str(wav_path), "-codec:a", "libmp3lame", "-b:a", "256k",
+         "-id3v2_version", "3", "-metadata", f"artist={ARTIST_TAG}", str(mp3_path)],
         check=True,
         capture_output=True,
     )
+
+
+def tag_media_file(ffmpeg: str, path: Path, artist: str = ARTIST_TAG) -> None:
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.tagtmp{path.suffix}")
+    try:
+        subprocess.run(
+            [ffmpeg, "-y", "-v", "error", "-i", str(path),
+             "-map_metadata", "0", "-map", "0", "-c", "copy",
+             "-metadata", f"artist={artist}", str(tmp)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)

@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from .bootstrap import find_acestep_python
+from .vocal_controls import ARTIST_TAG
 
 
 def _resolve_align_worker() -> Path:
@@ -413,6 +414,7 @@ def render_karaoke_mp4(
                 "-map", "[v]", "-map", "0:a",
                 "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                "-metadata", f"artist={ARTIST_TAG}",
                 "-shortest", "-movflags", "+faststart",
                 str(mp4_out),
             ],

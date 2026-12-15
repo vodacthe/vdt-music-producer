@@ -28,7 +28,7 @@ def _resolve_static_dir() -> Path:
 
 STATIC_DIR = _resolve_static_dir()
 
-app = FastAPI(title="Music Producer", version="1.0.0")
+app = FastAPI(title="Music Producer", version="1.0.1")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
