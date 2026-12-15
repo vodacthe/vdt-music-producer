@@ -17,9 +17,9 @@ if str(APP_DIR) not in sys.path:
 from app import cli_config  # noqa: E402
 
 CLI_SUBCOMMANDS = {
-    "status", "config", "library", "compose", "generate", "retune", "karaoke", "serve", "mcp",
+    "status", "config", "library", "compose", "generate", "retune", "karaoke", "serve", "mcp", "retag",
 }
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 def _open_browser_when_ready(host: str, port: int) -> None:

@@ -14,12 +14,14 @@ import imageio_ffmpeg
 from .bootstrap import detect_gpu, find_acestep_python, recommended_profile
 from .karaoke import render_karaoke_mp4
 from .vocal_controls import (
+    ARTIST_TAG,
     DEFAULT_ARTIST,
     apply_rubberband_wav,
     apply_studio_mastering,
     build_media_metadata,
     build_styled_caption,
     encode_mp3,
+    tag_media_file,
     tag_wav_metadata,
 )
 
@@ -230,6 +232,61 @@ def _strip_variant_suffix(stem: str) -> str:
     if "-p" in stem and "-s" in stem.split("-p")[-1]:
         stem = stem.rsplit("-p", 1)[0]
     return stem
+
+
+def retag_media_files(
+    output_dir: str | Path,
+    folder: str,
+    filename: str | None = None,
+    artist: str = ARTIST_TAG,
+) -> dict[str, Any]:
+    root = Path(output_dir).resolve()
+    if filename:
+        targets = [resolve_track_file(output_dir, folder, filename)]
+    else:
+        if not _safe_segment(folder):
+            raise ValueError("Invalid folder")
+        folder_dir = (root / folder).resolve()
+        if not folder_dir.is_relative_to(root) or not folder_dir.is_dir():
+            raise FileNotFoundError(folder)
+        targets = sorted(
+            f for f in folder_dir.iterdir()
+            if f.is_file() and f.suffix.lower() in (".wav", ".mp3", ".mp4")
+        )
+    folder_dir = (root / folder).resolve() if not filename else None
+    meta: dict[str, Any] = {}
+    if targets:
+        meta_path = targets[0].parent / "meta.json"
+        if meta_path.is_file():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+    lyr_txt = ""
+    if targets:
+        lyr_path = targets[0].parent / "lyrics.txt"
+        if lyr_path.is_file():
+            try:
+                lyr_txt = lyr_path.read_text(encoding="utf-8")
+            except Exception:
+                pass
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    tagged: list[str] = []
+    for f in targets:
+        media_meta = build_media_metadata(
+            title=str(meta.get("title") or f.stem),
+            artist=artist,
+            album=str(meta.get("album") or artist),
+            caption=str(meta.get("caption") or ""),
+            bpm=meta.get("bpm"),
+            vocal_language=str(meta.get("vocal_language") or ""),
+            genre=str(meta.get("genre") or ""),
+            lyrics=lyr_txt,
+        )
+        tag_media_file(ffmpeg, f, artist=artist, metadata=media_meta)
+        tagged.append(f.name)
+    return {"folder": folder, "artist": artist, "tagged": tagged}
 
 
 def retune_track(

@@ -9,7 +9,7 @@ on:
       tag:
         description: "Release tag (only used for manual dispatch)"
         required: false
-        default: "v1.0.0"
+        default: "v1.0.1"
 
 permissions:
   contents: write
@@ -26,7 +26,7 @@ jobs:
       - run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-          python -m unittest -v tests.test_byom tests.test_api tests.test_cli_mcp
+          python -m unittest -v tests.test_byom tests.test_api tests.test_cli_mcp tests.test_metadata
 
   build:
     needs: test
@@ -69,7 +69,7 @@ jobs:
       - name: Build standalone bundle with PyInstaller
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME:-${{ inputs.tag || 'v1.0.0' }}}"
+          TAG="${GITHUB_REF_NAME:-${{ inputs.tag || 'v1.0.1' }}}"
           pyinstaller --noconfirm --clean --onedir \
             --name vdt-music-producer \
             ${{ matrix.icon_flag }} \
@@ -130,7 +130,7 @@ jobs:
 
       - name: Package portable source zip and SHA256SUMS
         run: |
-          TAG="${GITHUB_REF_NAME:-${{ inputs.tag || 'v1.0.0' }}}"
+          TAG="${GITHUB_REF_NAME:-${{ inputs.tag || 'v1.0.1' }}}"
           git archive --format=zip --prefix="vdt-music-producer-${TAG}/" -o "release-assets/vdt-music-producer-${TAG}-source.zip" HEAD
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
           ls -lh release-assets
@@ -138,7 +138,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || (inputs.tag || 'v1.0.0') }}
-          name: "Music Producer ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || (inputs.tag || 'v1.0.0') }}"
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || (inputs.tag || 'v1.0.1') }}
+          name: "Music Producer ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || (inputs.tag || 'v1.0.1') }}"
           generate_release_notes: true
           files: release-assets/*

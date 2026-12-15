@@ -30,7 +30,7 @@ jobs:
           python -m pip install -r requirements.txt
 
       - name: Run unit tests
-        run: python -m unittest -v tests.test_byom tests.test_api tests.test_cli_mcp
+        run: python -m unittest -v tests.test_byom tests.test_api tests.test_cli_mcp tests.test_metadata
 
       - name: Smoke test headless CLI
         shell: bash

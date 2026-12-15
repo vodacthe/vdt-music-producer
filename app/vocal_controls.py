@@ -47,6 +47,8 @@ MASTER_PRESETS = {
     "off": "",
 }
 
+ARTIST_TAG = "VDT Music Producer"
+
 
 def _default_cover_path() -> Path | None:
     cands = [Path(__file__).resolve().parent / "static" / "logo.png"]
@@ -175,7 +177,7 @@ def apply_studio_mastering(
             ffmpeg, "-y", "-v", "error", "-i", str(src_wav),
             "-filter:a", flt, "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
             "-write_id3v2", "1",
-            *metadata_ffmpeg_args(metadata),
+            *metadata_ffmpeg_args(metadata or build_media_metadata(title=dst_wav.stem)),
             str(dst_wav),
         ],
         check=True,
@@ -224,13 +226,15 @@ def apply_rubberband_wav(
     pitch_ratio = 2.0 ** (pitch_semitones / 12.0)
     flt = f"rubberband=tempo={speed_factor:.5f}:pitch={pitch_ratio:.6f}:formant=preserved"
     res = subprocess.run(
-        [ffmpeg, "-y", "-v", "error", "-i", str(src_wav), "-filter:a", f"{flt}:pitchq=quality", str(dst_wav)],
+        [ffmpeg, "-y", "-v", "error", "-i", str(src_wav), "-filter:a", f"{flt}:pitchq=quality",
+         "-metadata", f"artist={ARTIST_TAG}", str(dst_wav)],
         capture_output=True,
         text=True,
     )
     if res.returncode != 0:
         subprocess.run(
-            [ffmpeg, "-y", "-v", "error", "-i", str(src_wav), "-filter:a", flt, str(dst_wav)],
+            [ffmpeg, "-y", "-v", "error", "-i", str(src_wav), "-filter:a", flt,
+             "-metadata", f"artist={ARTIST_TAG}", str(dst_wav)],
             check=True,
             capture_output=True,
             text=True,
@@ -279,3 +283,36 @@ def encode_mp3(
         check=True,
         capture_output=True,
     )
+
+
+def tag_media_file(
+    ffmpeg: str,
+    path: Path,
+    artist: str = ARTIST_TAG,
+    metadata: dict[str, str] | None = None,
+) -> None:
+    path = Path(path)
+    ext = path.suffix.lower()
+    meta = metadata or build_media_metadata(title=path.stem, artist=artist)
+    extra: list[str] = []
+    if ext == ".mp3":
+        extra.extend(["-id3v2_version", "3", "-write_id3v1", "1"])
+    elif ext == ".wav":
+        extra.extend(["-write_id3v2", "1"])
+    tmp = path.with_name(f".{path.name}.tagtmp{path.suffix}")
+    try:
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-v", "error", "-i", str(path),
+                "-map_metadata", "0", "-map", "0", "-c", "copy",
+                *extra,
+                *metadata_ffmpeg_args(meta, include_tbpm=(ext != ".mp4")),
+                str(tmp),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
