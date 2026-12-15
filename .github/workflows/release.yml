@@ -75,7 +75,12 @@ jobs:
             ${{ matrix.icon_flag }} \
             --add-data "app/static${{ matrix.sep }}app/static" \
             --collect-binaries imageio_ffmpeg \
-            --collect-all mcp \
+            --collect-submodules mcp.server \
+            --collect-submodules mcp.shared \
+            --collect-submodules mcp.types \
+            --exclude-module mcp.cli \
+            --hidden-import mcp \
+            --hidden-import mcp.server.mcpserver \
             --hidden-import uvicorn.logging \
             --hidden-import uvicorn.loops.auto \
             --hidden-import uvicorn.protocols.http.auto \
