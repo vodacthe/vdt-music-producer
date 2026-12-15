@@ -22,6 +22,17 @@ if _APP_ROOT not in sys.path:
 
 _PARENS_RE = re.compile(r"[()\"“”']")
 _EDGE_PUNCT_RE = re.compile(r"^[^\w]+|[^\w]+$", re.UNICODE)
+_STOPWORDS_NO_SPLIT = {"khong", "la", "mot", "hai", "ba", "cho", "cua"}
+_HALLUCINATION_PHRASES = (
+    "subscribe",
+    "la la school",
+    "lalaschool",
+    "dang ky kenh",
+    "video hap dan",
+    "cam on cac ban da xem",
+    "thanks for watching",
+    "amara.org",
+)
 _NUMBER_VARIANTS: dict[str, list[str]] = {
     "0": ["khong"],
     "1": ["mot"],
@@ -37,7 +48,7 @@ _NUMBER_VARIANTS: dict[str, list[str]] = {
     "30": ["ba muoi", "ba"],
     "60": ["sau muoi", "sau"],
     "2026": ["hai khong hai sau", "hai nghin khong tram hai sau"],
-    "f1": ["f1", "ef one", "em phan", "f khong"],
+    "f1": ["f1", "emphan"],
     "drs": ["drs"],
     "fps": ["fps", "f", "phep"],
 }
@@ -232,9 +243,10 @@ def expand_token_variants(norm_tok: str) -> list[str]:
             joined = re.sub(r"[^a-z0-9]+", "", alt.lower())
             if joined and joined not in variants:
                 variants.append(joined)
-            for sub in alt.lower().split():
-                if sub and sub not in variants:
-                    variants.append(sub)
+            if norm_tok.isdigit():
+                for sub in alt.lower().split():
+                    if sub and sub not in _STOPWORDS_NO_SPLIT and sub not in variants:
+                        variants.append(sub)
     return variants
 
 
@@ -340,6 +352,37 @@ def _transcript_words_from_result(result: Any) -> tuple[list[dict[str, Any]], li
     return words, segments_out
 
 
+def _ascii_lower(text: str) -> str:
+    txt = (text or "").replace("đ", "d").replace("Đ", "D")
+    nfkd = unicodedata.normalize("NFKD", txt)
+    ascii_only = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", ascii_only).strip().lower()
+
+
+def _filter_hallucinated_segments(
+    segments: list[dict[str, Any]],
+    vocal_rms: np.ndarray | None = None,
+    frame_sec: float = 0.02,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Drop Whisper silence/outro hallucinations and return (filtered_words, filtered_segments)."""
+    kept_segs: list[dict[str, Any]] = []
+    kept_words: list[dict[str, Any]] = []
+    ref_p95 = max(1e-4, float(np.percentile(vocal_rms, 95))) if (vocal_rms is not None and len(vocal_rms) > 0) else 1.0
+
+    for seg in segments:
+        norm_text = _ascii_lower(str(seg.get("text") or ""))
+        if any(phrase in norm_text for phrase in _HALLUCINATION_PHRASES):
+            continue
+        if vocal_rms is not None and len(vocal_rms) > 0:
+            s_i = max(0, min(len(vocal_rms) - 1, int(float(seg.get("start", 0.0)) / frame_sec)))
+            e_i = max(s_i + 1, min(len(vocal_rms), int(float(seg.get("end", 0.0)) / frame_sec) + 1))
+            if float(np.max(vocal_rms[s_i:e_i])) / ref_p95 < 0.08:
+                continue
+        kept_segs.append(seg)
+        kept_words.extend(seg.get("words") or [])
+    return kept_words, kept_segs
+
+
 def align_lines_to_transcript(
     lines: list[dict[str, Any]],
     transcript_words: list[dict[str, Any]],
@@ -378,6 +421,18 @@ def align_lines_to_transcript(
 
     tw_texts = [str(tw.get("text") or "") for tw in transcript_words]
     tw_norms = [normalize_token(t) for t in tw_texts]
+    has_rms = vocal_rms is not None and len(vocal_rms) > 0
+    if has_rms:
+        assert vocal_rms is not None
+        ref_p95 = max(1e-4, float(np.percentile(vocal_rms, 95)))
+        tw_energy: list[float] = []
+        for tw in transcript_words:
+            i0 = max(0, min(len(vocal_rms) - 1, int(float(tw["start"]) / frame_sec)))
+            i1 = max(i0 + 1, min(len(vocal_rms), int(float(tw["end"]) / frame_sec) + 1))
+            tw_energy.append(min(1.0, max(0.0, float(np.max(vocal_rms[i0:i1])) / ref_p95)))
+    else:
+        tw_energy = [1.0] * m
+    tw_prob = [min(1.0, max(0.0, float(tw.get("prob", 0.5) or 0.5))) for tw in transcript_words]
 
     for i in range(1, n + 1):
         sw_raw = flat_script[i - 1][2]
@@ -385,7 +440,8 @@ def align_lines_to_transcript(
         for j in range(1, m + 1):
             sim = token_similarity(sw_raw, tw_texts[j - 1])
             bonus = 0.25 if (sw_norm and sw_norm == tw_norms[j - 1]) else 0.0
-            match_val = dp[i - 1, j - 1] + (sim - 0.38) + bonus
+            quality_bonus = 0.08 * (tw_energy[j - 1] - 0.5) + 0.04 * (tw_prob[j - 1] - 0.5) - 1e-4 * (j - 1)
+            match_val = dp[i - 1, j - 1] + (sim - 0.38) + bonus + quality_bonus
             up_val = dp[i - 1, j] + skip_script
             left_val = dp[i, j - 1] + skip_trans
             if match_val >= up_val and match_val >= left_val and sim >= 0.38:
@@ -424,11 +480,14 @@ def align_lines_to_transcript(
         cluster = _cluster_line_matches(matches, transcript_words, gap_break_sec=2.2)
         orig_n = max(1, len(line_word_lists[li]))
         mean_sim = sum(x[2] for x in cluster) / len(cluster)
+        mean_energy = (sum(tw_energy[x[1]] for x in cluster) / len(cluster)) if has_rms else 1.0
         ok = (
             (len(cluster) >= 2 and mean_sim >= 0.48)
             or (len(cluster) / orig_n >= 0.30 and mean_sim >= 0.45)
             or (orig_n <= 3 and len(cluster) >= 1 and mean_sim >= 0.55)
         )
+        if has_rms and mean_energy < 0.25:
+            ok = False
         if ok:
             matched_clusters[li] = cluster
             for _, ti, _ in cluster:
@@ -718,7 +777,8 @@ def align_lyrics(
         try:
             model = stable_whisper.load_model(m_name, device=dev)
             tr_res = model.transcribe(samples, language=lang, word_timestamps=True, vad=False)
-            tr_words, tr_segs = _transcript_words_from_result(tr_res)
+            _, tr_segs_raw = _transcript_words_from_result(tr_res)
+            tr_words, tr_segs = _filter_hallucinated_segments(tr_segs_raw, vocal_rms)
 
             if mode == "transcribed" and tr_segs:
                 out_lines = [

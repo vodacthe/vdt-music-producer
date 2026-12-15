@@ -107,6 +107,7 @@ class ApiTests(unittest.TestCase):
         seen = {}
 
         class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
             def log_message(self, *args):
                 return
             def do_POST(self):
@@ -121,6 +122,7 @@ class ApiTests(unittest.TestCase):
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
+                self.wfile.flush()
 
         srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
         t = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -148,7 +150,7 @@ class ApiTests(unittest.TestCase):
             })
             self.assertEqual(res.status_code, 200)
             body = res.json()
-            self.assertTrue(body["ok"])
+            self.assertTrue(body["ok"], msg=f"test-draft failed: {body}")
             self.assertEqual(seen["path"], "/v1/responses")
             self.assertEqual(seen["ua"], "opencode/2.0.22")
             self.assertEqual(seen["auth"], "Bearer sk-saved-12345")
@@ -415,6 +417,90 @@ class ApiTests(unittest.TestCase):
         self.assertIn("[ti:Demo Track]", lrc)
         self.assertIn("[ar:VDT Music Producer]", lrc)
         self.assertIn("[00:14.25] Boomer lên mic, ku Hải nghe đây", lrc)
+
+    def test_karaoke_prefers_loud_earliest_occurrence_and_filters_youtube_hallucinations(self):
+        import numpy as np
+        from app.align_worker import _filter_hallucinated_segments, align_lines_to_transcript, token_similarity
+        from app.karaoke import parse_lyric_lines
+
+        # "F1" must never false-match generic Vietnamese "không".
+        self.assertLess(token_similarity("F1", "không"), 0.38)
+
+        lyrics = (
+            "[intro]\n"
+            "(Đàn beat lên...)\n\n"
+            "[verse]\n"
+            "Nghe đồn Chân Gỗ bình luận rất hay\n"
+            "Bóng đá gọi mày kìa, F1 xin nhường sân\n"
+        )
+        lines, _ = parse_lyric_lines(lyrics)
+
+        # Synthetic 40s vocal_rms @ 50Hz: loud real vocal at 3.4..4.4s & 15.0..17.0s, soft bleed at 12.2..14.0s, silence after 18s.
+        rms = np.zeros(2000, dtype=np.float32)
+        rms[int(3.4 / 0.02):int(4.4 / 0.02)] = 0.14
+        rms[int(12.2 / 0.02):int(14.0 / 0.02)] = 0.04
+        rms[int(15.0 / 0.02):int(17.0 / 0.02)] = 0.16
+
+        raw_segs = [
+            {
+                "text": "Đàn beat lên",
+                "start": 3.43,
+                "end": 4.44,
+                "words": [
+                    {"text": "Đàn", "start": 3.43, "end": 4.08, "prob": 0.9},
+                    {"text": "beat", "start": 4.08, "end": 4.34, "prob": 0.9},
+                    {"text": "lên", "start": 4.34, "end": 4.44, "prob": 0.9},
+                ],
+            },
+            {
+                "text": "Đàn beat lên",
+                "start": 12.24,
+                "end": 14.01,
+                "words": [
+                    {"text": "Đàn", "start": 12.24, "end": 13.06, "prob": 0.6},
+                    {"text": "beat", "start": 13.24, "end": 13.96, "prob": 0.6},
+                    {"text": "lên", "start": 13.96, "end": 14.01, "prob": 0.6},
+                ],
+            },
+            {
+                "text": "Nghe đồn Chân Gỗ bình luận rất hay",
+                "start": 15.0,
+                "end": 16.9,
+                "words": [
+                    {"text": "Nghe", "start": 15.0, "end": 15.2, "prob": 0.9},
+                    {"text": "đồn", "start": 15.2, "end": 15.4, "prob": 0.9},
+                    {"text": "Chân", "start": 15.4, "end": 15.65, "prob": 0.9},
+                    {"text": "Gỗ", "start": 15.65, "end": 15.9, "prob": 0.9},
+                    {"text": "bình", "start": 15.9, "end": 16.15, "prob": 0.9},
+                    {"text": "luận", "start": 16.15, "end": 16.4, "prob": 0.9},
+                    {"text": "rất", "start": 16.4, "end": 16.65, "prob": 0.9},
+                    {"text": "hay", "start": 16.65, "end": 16.9, "prob": 0.9},
+                ],
+            },
+            {
+                "text": "Hãy subscribe cho kênh La La School Để không bỏ lỡ những video hấp dẫn",
+                "start": 35.0,
+                "end": 39.0,
+                "words": [
+                    {"text": "Hãy", "start": 35.0, "end": 35.2, "prob": 0.4},
+                    {"text": "subscribe", "start": 35.2, "end": 35.6, "prob": 0.4},
+                    {"text": "La", "start": 35.6, "end": 35.9, "prob": 0.4},
+                    {"text": "School", "start": 36.0, "end": 36.5, "prob": 0.4},
+                    {"text": "không", "start": 37.0, "end": 37.5, "prob": 0.4},
+                ],
+            },
+        ]
+
+        tr_words, tr_segs = _filter_hallucinated_segments(raw_segs, rms)
+        self.assertEqual(len(tr_segs), 3)
+        self.assertFalse(any("subscribe" in w["text"].lower() for w in tr_words))
+
+        aligned, skipped = align_lines_to_transcript(lines, tr_words, rms, total_duration=40.0)
+        self.assertEqual(skipped, 1)
+        self.assertEqual(len(aligned), 2)
+        self.assertAlmostEqual(aligned[0]["start"], 3.43, delta=0.1)
+        self.assertLess(aligned[0]["end"], 5.0)
+        self.assertAlmostEqual(aligned[1]["start"], 15.0, delta=0.1)
 
 
 if __name__ == "__main__":

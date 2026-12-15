@@ -19,7 +19,7 @@ from app import cli_config  # noqa: E402
 CLI_SUBCOMMANDS = {
     "status", "config", "library", "compose", "generate", "retune", "karaoke", "serve", "mcp", "retag",
 }
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 
 def _open_browser_when_ready(host: str, port: int) -> None:
